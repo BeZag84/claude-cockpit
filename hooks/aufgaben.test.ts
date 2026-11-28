@@ -1,0 +1,71 @@
+import { expect, test } from 'claude-code/testing'
+
+import { ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
+
+test('Projects-Checkliste: Kopf und Schritte mit ✓ ✱ ○', () => {
+  const c = checklisteLesen('Thread-Cockpit: To-do-Listen\n\n✓ Code ansehen\n✱ Integration bauen\n○ PR öffnen')
+  expect(c.titel).toBe('Thread-Cockpit: To-do-Listen')
+  expect(c.punkte).toEqual([
+    { text: 'Code ansehen', stand: 'fertig' },
+    { text: 'Integration bauen', stand: 'dran' },
+    { text: 'PR öffnen', stand: 'offen' },
+  ])
+  expect(zaehlen(c.punkte)).toEqual({ fertig: 1, dran: 1, offen: 1, gesamt: 3 })
+})
+
+test('TodoWrite-Liste', () => {
+  expect(todosLesen([
+    { content: 'A', status: 'completed', activeForm: 'a' },
+    { content: 'B', status: 'in_progress', activeForm: 'b' },
+    { content: '', status: 'pending', activeForm: '' },
+  ])).toEqual([{ text: 'A', stand: 'fertig' }, { text: 'B', stand: 'dran' }])
+})
+
+test('Tasks: anlegen, ändern, löschen', () => {
+  let s = taskAnlegen(LEERE_TASKS, '1', 'Erster')
+  s = taskAnlegen(s, '2', 'Zweiter')
+  s = taskAendern(s, '1', { status: 'completed' })
+  s = taskAendern(s, '2', { status: 'deleted' })
+  s = taskAendern(s, '3', { status: 'in_progress' })
+  expect(taskPunkte(s)).toEqual([{ text: 'Erster', stand: 'fertig' }, { text: 'Aufgabe 3', stand: 'dran' }])
+  expect(taskIdAusErgebnis({ task: { id: '7', subject: 'x' } })).toBe('7')
+  expect(taskIdAusErgebnis('Task #12 created successfully')).toBe('12')
+})
+
+test('Verlauf: neueste Quelle zählt, Task-Kennungen aus den Ergebnissen', () => {
+  const r = ausVerlauf([
+    { id: 'a', name: 'mcp__hearthbot__update_progress_checklist', input: { text: 'Alt\n\n○ eins' }, zeit: '2026-11-28T10:00:00Z' },
+    { id: 'b', name: 'TaskCreate', input: { subject: 'Tests' }, zeit: '2026-11-28T10:01:00Z' },
+    { id: 'c', name: 'TaskUpdate', input: { taskId: '5', status: 'in_progress' }, zeit: '2026-11-28T10:02:00Z' },
+  ], [{ id: 'b', text: 'Task #5 created successfully: Tests' }])
+  expect(r).toMatchObject({ quelle: 'tasks', punkte: [{ text: 'Tests', stand: 'dran' }] })
+  const r2 = ausVerlauf([
+    { id: 'b', name: 'TodoWrite', input: { todos: [{ content: 'X', status: 'pending' }] }, zeit: '2026-11-28T10:00:00Z' },
+    { id: 'a', name: 'mcp__hearthbot__update_progress_checklist', input: { text: 'Neu\n\n✓ eins\n✱ zwei' }, zeit: '2026-11-28T11:00:00Z' },
+  ])
+  expect(r2).toMatchObject({ quelle: 'checkliste', titel: 'Neu' })
+  expect(ausVerlauf([])).toBeUndefined()
+})
+
+test('Seite von list_events lesen, auch in Datenmarkierungen eingebettet', () => {
+  const seite = JSON.stringify({ ccr: { data: [
+    { created_at: '2026-11-28T12:31:36Z', assistant: { internal_anthropic_catchall: { message: { content: [
+      { type: 'tool_use', id: 't1', name: 'mcp__hearthbot__update_progress_checklist', input: { text: 'K\n\n✱ eins' } },
+    ] } } } },
+    { created_at: '2026-11-28T12:31:37Z', user: { internal_anthropic_catchall: { message: { content: [
+      { type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'Status updated.' }] },
+    ] } } } },
+  ], first_id: 'e1', has_more: true } })
+  const r = ereignisseLesen(`<other-session nonce="x" untrusted="true">\nKopf:\n    ${seite}\n</other-session nonce="x">`)
+  expect(r.aufrufe.length).toBe(1)
+  expect(r.ergebnisse).toEqual([{ id: 't1', text: 'Status updated.' }])
+  expect(r.erste).toBe('e1')
+  expect(r.mehr).toBe(true)
+  expect(ereignisseLesen('kaputt').aufrufe).toEqual([])
+})
+
+test('Sitzungskennung aus der Thread-Liste', () => {
+  expect(sitzungsId('cse_01ABC')).toBe('session_01ABC')
+  expect(sitzungsId('session_01ABC')).toBe('session_01ABC')
+  expect(sitzungsId('cmsg_1')).toBeUndefined()
+})

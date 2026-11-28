@@ -31,8 +31,24 @@ export type ThreadZustand = {
   ersatz?: { familie: CockpitFamilie; effort: CockpitEffort }
 }
 
+export type CockpitPunkt = { text: string; stand: 'fertig' | 'dran' | 'offen' }
+
+/** Die interne Aufgabenliste des Threads (Checkliste, TodoWrite oder TaskCreate/TaskUpdate). */
+export type AufgabenZustand = {
+  liste?: {
+    quelle: 'checkliste' | 'todo' | 'tasks'
+    titel?: string
+    punkte: CockpitPunkt[]
+    geaendert: string
+  }
+  /** Claude Codes Task-Liste, Schritt für Schritt nachgeführt */
+  tasks: { reihe: string[]; eintraege: Record<string, { text: string; stand: 'fertig' | 'dran' | 'offen' | 'geloescht' }> }
+  /** Einmal pro Thread aus dem eigenen Verlauf nachgeladen */
+  nachgeladen?: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'thread-cockpit': { arbeit: Shaped<Arbeit>; thread: Shaped<ThreadZustand> }
+    'thread-cockpit': { arbeit: Shaped<Arbeit>; thread: Shaped<ThreadZustand>; aufgaben: Shaped<AufgabenZustand> }
   }
 }
