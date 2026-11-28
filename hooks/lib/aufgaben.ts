@@ -1,0 +1,187 @@
+// Reine Logik ohne Engine: die interne Aufgabenliste eines Threads lesen.
+//
+// Drei Quellen, je nachdem, wie der Thread seine Schritte führt:
+// - checkliste: die sichtbare Fortschrittsliste in Projects-Threads
+//   (mcp__hearthbot__update_progress_checklist, Zeilen mit ✓ ✱ ○)
+// - todo: die To-do-Liste von Claude Code (TodoWrite, immer die ganze Liste)
+// - tasks: die Aufgabenliste von Claude Code (TaskCreate/TaskUpdate, Schritt für Schritt)
+// Es zählt immer die zuletzt geänderte Quelle.
+
+export type Stand = 'fertig' | 'dran' | 'offen'
+export type Quelle = 'checkliste' | 'todo' | 'tasks'
+export type Punkt = { text: string; stand: Stand }
+
+export type Aufgaben = {
+  quelle: Quelle
+  titel?: string
+  punkte: Punkt[]
+  /** Zeitpunkt der letzten Änderung (ISO) */
+  geaendert: string
+}
+
+/** Aufgaben-Stand aus Claude Codes Task-Liste: id → Eintrag, in Reihenfolge des Anlegens. */
+export type TaskStand = { reihe: string[]; eintraege: Record<string, { text: string; stand: Stand | 'geloescht' }> }
+
+export const LEERE_TASKS: TaskStand = { reihe: [], eintraege: {} }
+
+export function zaehlen(punkte: readonly Punkt[]): { fertig: number; dran: number; offen: number; gesamt: number } {
+  const fertig = punkte.filter(p => p.stand === 'fertig').length
+  const dran = punkte.filter(p => p.stand === 'dran').length
+  return { fertig, dran, offen: punkte.length - fertig - dran, gesamt: punkte.length }
+}
+
+const ZEICHEN: Record<string, Stand> = {
+  '✓': 'fertig', '✔': 'fertig', '☑': 'fertig', '[x]': 'fertig', '[X]': 'fertig',
+  '✱': 'dran', '◐': 'dran', '[~]': 'dran',
+  '○': 'offen', '◯': 'offen', '☐': 'offen', '[ ]': 'offen',
+}
+
+/** Liest den Text einer Fortschrittsliste: Kopfzeile, Leerzeile, dann je Schritt eine Zeile mit ✓ ✱ ○. */
+export function checklisteLesen(text: string): { titel?: string; punkte: Punkt[] } {
+  const punkte: Punkt[] = []
+  const kopf: string[] = []
+  for (const roh of text.split('\n')) {
+    const zeile = roh.trim().replace(/^[-*]\s+/, '')
+    if (!zeile) continue
+    const zeichen = Object.keys(ZEICHEN).find(z => zeile.startsWith(z))
+    if (zeichen) {
+      const rest = zeile.slice(zeichen.length).trim()
+      if (rest) punkte.push({ text: rest, stand: ZEICHEN[zeichen] as Stand })
+    } else if (punkte.length === 0) {
+      kopf.push(zeile)
+    }
+  }
+  return { titel: kopf.length ? kopf.join(' ') : undefined, punkte }
+}
+
+const TODO_STAND: Record<string, Stand> = { completed: 'fertig', in_progress: 'dran', pending: 'offen' }
+
+export function todosLesen(todos: readonly { content?: string; status?: string; activeForm?: string }[]): Punkt[] {
+  return todos
+    .filter(t => typeof t.content === 'string' && t.content.trim() !== '')
+    .map(t => ({ text: String(t.content).trim(), stand: TODO_STAND[t.status ?? ''] ?? 'offen' }))
+}
+
+/** Eine angelegte Aufgabe eintragen. */
+export function taskAnlegen(s: TaskStand, id: string, text: string): TaskStand {
+  const reihe = s.reihe.includes(id) ? s.reihe : [...s.reihe, id]
+  return { reihe, eintraege: { ...s.eintraege, [id]: { text, stand: 'offen' } } }
+}
+
+/** Eine Änderung (Status, Titel) eintragen; unbekannte Kennungen werden mit Platzhalter angelegt. */
+export function taskAendern(s: TaskStand, id: string, aenderung: { status?: string; subject?: string }): TaskStand {
+  const alt = s.eintraege[id] ?? { text: `Aufgabe ${id}`, stand: 'offen' as const }
+  const stand =
+    aenderung.status === 'deleted' ? 'geloescht'
+    : aenderung.status ? TODO_STAND[aenderung.status] ?? alt.stand
+    : alt.stand
+  const reihe = s.reihe.includes(id) ? s.reihe : [...s.reihe, id]
+  return { reihe, eintraege: { ...s.eintraege, [id]: { text: aenderung.subject?.trim() || alt.text, stand } } }
+}
+
+export function taskPunkte(s: TaskStand): Punkt[] {
+  return s.reihe
+    .map(id => s.eintraege[id])
+    .filter((e): e is { text: string; stand: Stand } => e !== undefined && e.stand !== 'geloescht')
+}
+
+/** Kennung einer neu angelegten Aufgabe aus dem Ergebnis von TaskCreate (Objekt oder Text „Task #3 created“). */
+export function taskIdAusErgebnis(r: unknown): string | undefined {
+  const o = r as { task?: { id?: unknown } } | undefined
+  if (o && typeof o === 'object' && o.task && (typeof o.task.id === 'string' || typeof o.task.id === 'number')) {
+    return String(o.task.id)
+  }
+  const text = typeof r === 'string' ? r : JSON.stringify(r ?? '')
+  const m = /#\s?(\d+)/.exec(text) ?? /"id"\s*:\s*"?(\d+)/.exec(text)
+  return m ? m[1] : undefined
+}
+
+// ---------------------------------------------------------------- Sitzungsverlauf
+
+/** Ein Werkzeugaufruf aus dem Verlauf einer Sitzung. */
+export type Aufruf = { id: string; name: string; input: Record<string, unknown>; zeit: string }
+/** Ein Werkzeugergebnis aus dem Verlauf (für die Kennung neuer Tasks). */
+export type Ergebnis = { id: string; text: string }
+
+/** Zieht Werkzeugaufrufe und -ergebnisse aus einer Seite von list_events (claude-code-remote). */
+export function ereignisseLesen(text: string): { aufrufe: Aufruf[]; ergebnisse: Ergebnis[]; erste?: string; mehr: boolean } {
+  const start = text.indexOf('{"ccr"')
+  const ende = text.lastIndexOf('}')
+  if (start < 0 || ende < start) return { aufrufe: [], ergebnisse: [], mehr: false }
+  let j: { ccr?: { data?: unknown[]; first_id?: string; has_more?: boolean } }
+  try {
+    j = JSON.parse(text.slice(start, ende + 1))
+  } catch {
+    return { aufrufe: [], ergebnisse: [], mehr: false }
+  }
+  const aufrufe: Aufruf[] = []
+  const ergebnisse: Ergebnis[] = []
+  for (const ev of j.ccr?.data ?? []) {
+    const e = ev as Record<string, unknown>
+    const zeit = String(e.created_at ?? '')
+    for (const art of ['assistant', 'user'] as const) {
+      const inhalt = ((e[art] as { internal_anthropic_catchall?: { message?: { content?: unknown } } } | undefined)
+        ?.internal_anthropic_catchall?.message?.content)
+      if (!Array.isArray(inhalt)) continue
+      for (const c of inhalt as Record<string, unknown>[]) {
+        if (c.type === 'tool_use' && typeof c.name === 'string') {
+          aufrufe.push({ id: String(c.id ?? ''), name: c.name, input: (c.input ?? {}) as Record<string, unknown>, zeit })
+        } else if (c.type === 'tool_result') {
+          const t = Array.isArray(c.content)
+            ? (c.content as { text?: string }[]).map(x => x.text ?? '').join('\n')
+            : String(c.content ?? '')
+          ergebnisse.push({ id: String(c.tool_use_id ?? ''), text: t })
+        }
+      }
+    }
+  }
+  return { aufrufe, ergebnisse, erste: j.ccr?.first_id, mehr: j.ccr?.has_more === true }
+}
+
+const CHECKLISTE = 'mcp__hearthbot__update_progress_checklist'
+export const AUFGABEN_WERKZEUGE = [CHECKLISTE, 'TodoWrite', 'TaskCreate', 'TaskUpdate'] as const
+
+/** Ob der Verlauf schon eine vollständige Liste enthält (Checkliste oder TodoWrite), älteres also nicht mehr zählt. */
+export function hatVolleListe(aufrufe: readonly Aufruf[]): boolean {
+  return aufrufe.some(a => a.name === CHECKLISTE || a.name === 'TodoWrite')
+}
+
+/**
+ * Baut aus Werkzeugaufrufen (alt nach neu) den letzten Stand der Aufgabenliste.
+ * Der zuletzt benutzte Weg zählt: eine neue Checkliste ersetzt eine ältere To-do-Liste und umgekehrt.
+ */
+export function ausVerlauf(aufrufe: readonly Aufruf[], ergebnisse: readonly Ergebnis[] = []): Aufgaben | undefined {
+  const ergebnis = new Map(ergebnisse.map(e => [e.id, e.text]))
+  let tasks = LEERE_TASKS
+  let tasksZeit = ''
+  let voll: Aufgaben | undefined
+  let laufendeNummer = 0
+  for (const a of aufrufe) {
+    if (a.name === CHECKLISTE && typeof a.input.text === 'string') {
+      const c = checklisteLesen(a.input.text)
+      if (c.punkte.length) voll = { quelle: 'checkliste', titel: c.titel, punkte: c.punkte, geaendert: a.zeit }
+    } else if (a.name === 'TodoWrite' && Array.isArray(a.input.todos)) {
+      voll = { quelle: 'todo', punkte: todosLesen(a.input.todos as never[]), geaendert: a.zeit }
+    } else if (a.name === 'TaskCreate' && typeof a.input.subject === 'string') {
+      laufendeNummer++
+      const id = taskIdAusErgebnis(ergebnis.get(a.id)) ?? String(laufendeNummer)
+      tasks = taskAnlegen(tasks, id, a.input.subject)
+      tasksZeit = a.zeit
+    } else if (a.name === 'TaskUpdate' && a.input.taskId !== undefined) {
+      tasks = taskAendern(tasks, String(a.input.taskId), a.input as { status?: string; subject?: string })
+      tasksZeit = a.zeit
+    }
+  }
+  const t = taskPunkte(tasks)
+  const ausTasks: Aufgaben | undefined = t.length ? { quelle: 'tasks', punkte: t, geaendert: tasksZeit } : undefined
+  if (voll && ausTasks) return voll.geaendert >= ausTasks.geaendert ? voll : ausTasks
+  return voll ?? ausTasks
+}
+
+/** Kennung der Sitzung zu einem Projects-Thread: list_threads liefert „cse_…“, der Verlauf braucht „session_…“. */
+export function sitzungsId(id: string | undefined): string | undefined {
+  if (!id) return undefined
+  if (id.startsWith('session_')) return id
+  if (id.startsWith('cse_')) return `session_${id.slice(4)}`
+  return undefined
+}

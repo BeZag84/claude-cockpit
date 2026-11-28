@@ -1,7 +1,25 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Arbeit, ThreadZustand } from '../types'
+import type { Arbeit, AufgabenZustand, ThreadZustand } from '../types'
+import {
+  AUFGABEN_WERKZEUGE,
+  LEERE_TASKS,
+  ausVerlauf,
+  checklisteLesen,
+  ereignisseLesen,
+  hatVolleListe,
+  sitzungsId,
+  taskAendern,
+  taskAnlegen,
+  taskIdAusErgebnis,
+  taskPunkte,
+  todosLesen,
+  zaehlen,
+  type Aufgaben,
+  type Aufruf,
+  type Ergebnis,
+} from './lib/aufgaben'
 import {
   AUFGABENARTEN,
   MODELL_ID,
@@ -45,6 +63,13 @@ const threadAtom = atom(
   { shape: 'thread-1' },
 )
 
+// Interne Aufgabenliste dieses Threads (Checkliste, To-dos, Tasks).
+const aufgabenAtom = atom(
+  { plugin: 'thread-cockpit', key: 'aufgaben' } as const,
+  { tasks: LEERE_TASKS } as AufgabenZustand,
+  { shape: 'aufgaben-1' },
+)
+
 // Flüchtige Werte dieser Sitzung (beginnen nach einem Neuladen neu).
 let cfg: Einstellungen = STANDARD
 let schritt: { modell?: string; effort?: Effort | number } = {}
@@ -55,6 +80,7 @@ let letzterNutzerText = ''
 let kontextWarnungGezeigt = false
 let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; limit7Ende?: string; kosten?: number } = {}
 const titelCache = new Map<string, string>()
+let letzterAbgleich = 0
 
 // ---------------------------------------------------------------- Hilfen
 
@@ -125,16 +151,22 @@ async function hearthbot($: E$, tool: string, args: Record<string, unknown>): Pr
   }
 }
 
-type ProjektThread = { id: string; titel: string; zustand: string }
+type ProjektThread = { id: string; titel: string; zustand: string; sitzung?: string; aktivitaet?: string }
 
-/** Threads des Projekts aus der Projects-Übersicht: Kennung, Titel, Zustand. */
+/** Threads des Projekts aus der Projects-Übersicht: Kennung, Titel, Zustand, Sitzung, letzte Aktivität. */
 async function projektThreads($: E$): Promise<ProjektThread[]> {
   const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
   const zeilen = (liste?.sessions ?? liste?.threads ?? []) as {
-    thread_id?: string; id?: string; title?: string; state?: string
+    thread_id?: string; id?: string; title?: string; state?: string; session_id?: string; last_activity_at?: string
   }[]
   return zeilen
-    .map(x => ({ id: x.thread_id ?? x.id ?? '', titel: x.title ?? '', zustand: x.state ?? '' }))
+    .map(x => ({
+      id: x.thread_id ?? x.id ?? '',
+      titel: x.title ?? '',
+      zustand: x.state ?? '',
+      sitzung: sitzungsId(x.session_id),
+      aktivitaet: x.last_activity_at,
+    }))
     .filter(x => x.id !== '')
 }
 
@@ -322,6 +354,7 @@ async function berichten($: E$): Promise<void> {
     kontext: nutzung.kontext ?? null,
     kosten: nutzung.kosten ?? null,
     automatik: t.automatik,
+    aufgaben: aufgabenZeile((await read($, aufgabenAtom)).liste, 'selbst'),
     aktualisiert: new Date().toISOString(),
   }
   const ordner = await basis($)
@@ -338,7 +371,8 @@ async function berichten($: E$): Promise<void> {
   const schluessel = (projekt ?? 'allgemein').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'allgemein'
   const jetzt = new Date().toISOString()
   await dbSetzen($, 'projekt', `stand-${schluessel}`, {
-    threads,
+    // Jeder Thread mit Link, auch wenn er die Mod (noch) nicht hat.
+    threads: threads.map(x => ({ ...x, link: cfg.threadLink ? cfg.threadLink.replace('{thread}', x.id) : null })),
     prs,
     limit5: nutzung.limit5 ?? null,
     limit5Ende: nutzung.limit5Ende ?? null,
@@ -347,6 +381,84 @@ async function berichten($: E$): Promise<void> {
     aktualisiert: jetzt,
   })
   await verlaufErgaenzen($, jetzt)
+  await fremdeAufgabenAbgleichen($, threads.filter(x => x.id !== id)).catch(() => undefined)
+}
+
+// ---------------------------------------------------------------- Aufgabenlisten
+
+/** Wie eine Aufgabenliste im Cockpit steht: Punkte, Zählung, Quelle und Herkunft. */
+function aufgabenZeile(a: Aufgaben | undefined, herkunft: 'selbst' | 'verlauf'): Record<string, unknown> | null {
+  if (!a || a.punkte.length === 0) return null
+  return { ...a, punkte: a.punkte.slice(0, 60), zahl: zaehlen(a.punkte), herkunft }
+}
+
+/** Liest den Verlauf einer Sitzung rückwärts, bis eine vollständige Liste gefunden ist (höchstens `seiten` Seiten). */
+async function verlaufLesen($: E$, sitzung: string, seiten = 6): Promise<Aufgaben | undefined> {
+  let aufrufe: Aufruf[] = []
+  let ergebnisse: Ergebnis[] = []
+  let vor: string | undefined
+  for (let i = 0; i < seiten; i++) {
+    const r = await $.mcp.call('claude-code-remote', 'list_events', {
+      session_id: sitzung, kinds: ['assistant', 'user'], limit: 50, ...(vor ? { before_id: vor } : {}),
+    })
+    const seite = ereignisseLesen(mcpText(r))
+    const relevant = seite.aufrufe.filter(a => AUFGABEN_NAMEN.has(a.name))
+    aufrufe = [...relevant, ...aufrufe]
+    ergebnisse = [...seite.ergebnisse.filter(e => relevant.some(a => a.id === e.id)), ...ergebnisse]
+    if (hatVolleListe(relevant) || !seite.mehr || !seite.erste) break
+    vor = seite.erste
+  }
+  return ausVerlauf(aufrufe, ergebnisse)
+}
+
+const AUFGABEN_NAMEN = new Set<string>(AUFGABEN_WERKZEUGE)
+
+/** Einmal je Thread: die Liste aus dem eigenen Verlauf holen, falls sie vor der Mod angelegt wurde. */
+async function eigeneAufgabenNachladen($: E$): Promise<void> {
+  const z = await read($, aufgabenAtom)
+  if (z.nachgeladen || z.liste) return
+  await update($, aufgabenAtom, x => ({ ...x, nachgeladen: true }))
+  const id = await threadErmitteln($)
+  let sitzung = id ? (await projektThreads($)).find(t => t.id === id)?.sitzung : undefined
+  if (!sitzung) {
+    try {
+      const r = await $.mcp.call('claude-code-remote', 'get_session', {})
+      sitzung = sitzungsId(/"(?:id|session_id)"\s*:\s*"((?:session|cse)_[A-Za-z0-9]+)"/.exec(mcpText(r))?.[1])
+    } catch {
+      return
+    }
+  }
+  if (!sitzung) return
+  const liste = await verlaufLesen($, sitzung).catch(() => undefined)
+  if (liste) await update($, aufgabenAtom, x => (x.liste ? x : { ...x, liste }))
+}
+
+/**
+ * Für die anderen Threads der Liste: deren Aufgabenliste aus ihrem Sitzungsverlauf lesen.
+ * Höchstens alle zehn Minuten und je Durchgang vier Threads, nur wenn sich der Thread seither bewegt hat.
+ */
+async function fremdeAufgabenAbgleichen($: E$, threads: ProjektThread[]): Promise<void> {
+  if (!cfg.cockpitUrl || Date.now() - letzterAbgleich < 10 * 60 * 1000) return
+  letzterAbgleich = Date.now()
+  const index = await dbHolen($, 'projekt', 'aufgaben-abgleich')
+  const gesehen = { ...((index.data?.gesehen ?? {}) as Record<string, string>) }
+  const RANG: Record<string, number> = { working: 0, blocked: 1, review_ready: 2 }
+  const faellig = threads
+    .filter(t => t.sitzung && (t.aktivitaet ?? '') !== (gesehen[t.id] ?? null))
+    .sort((a, b) => (RANG[a.zustand] ?? 9) - (RANG[b.zustand] ?? 9) || String(b.aktivitaet).localeCompare(String(a.aktivitaet)))
+    .slice(0, 4)
+  if (faellig.length === 0) return
+  for (const t of faellig) {
+    const liste = await verlaufLesen($, t.sitzung as string).catch(() => 'fehler' as const)
+    if (liste === 'fehler') continue
+    gesehen[t.id] = t.aktivitaet ?? ''
+    const zeile = aufgabenZeile(liste, 'verlauf')
+    if (zeile) await dbSetzen($, 'aufgaben', t.id, { ...zeile, titel: zeile.titel ?? null, thread: t.titel, aktualisiert: new Date().toISOString() })
+  }
+  await db($, {
+    action: 'set', collection: 'projekt', doc_id: 'aufgaben-abgleich', data: { gesehen },
+    ...(index.v ? { if_version: index.v } : {}),
+  })
 }
 
 /** Hängt alle zehn Minuten einen Messpunkt der Limits an (für Kurve und Prognose im Cockpit). */
@@ -358,6 +470,16 @@ async function verlaufErgaenzen($: E$, jetzt: string): Promise<void> {
   if (letzte && Date.parse(jetzt) - Date.parse(letzte.t) < 10 * 60 * 1000) return
   proben.push({ t: jetzt, l5: nutzung.limit5 ?? null, l7: nutzung.limit7 ?? null })
   await dbSetzen($, 'projekt', 'verlauf', { proben: proben.slice(-200) })
+}
+
+/** Neuer Task-Stand; die Liste wird nur zur Quelle, wenn sie Einträge hat. */
+function tasksSetzen(x: AufgabenZustand, tasks: AufgabenZustand['tasks']): AufgabenZustand {
+  const punkte = taskPunkte(tasks)
+  return {
+    ...x,
+    tasks,
+    liste: punkte.length ? { quelle: 'tasks', punkte, geaendert: new Date().toISOString() } : x.liste,
+  }
 }
 
 // ---------------------------------------------------------------- Texte für das Modell
@@ -493,6 +615,7 @@ export const register: Register = on => {
       await ladeEinstellungen($)
       await nutzungLesen($)
       await cockpitWuenscheAnwenden($).catch(() => undefined)
+      await eigeneAufgabenNachladen($).catch(() => undefined)
     }
     return next(e)
   })
@@ -570,6 +693,43 @@ export const register: Register = on => {
     const id = typeof karte.message_id === 'string' ? karte.message_id : undefined
     await update($, threadAtom, x => ({ ...x, karteId: id, angeboten: [...x.angeboten, schluessel].slice(-50) }))
     return ergebnis
+  }).catch(($, e, next) => next(e))
+
+  // Interne Aufgabenliste mitschreiben: Projects-Checkliste, TodoWrite, TaskCreate/TaskUpdate.
+  on('tool.call', { tool: 'mcp__hearthbot__update_progress_checklist' }, async ($, e, next) => {
+    const r = await next(e)
+    const text = (e as { text?: unknown }).text
+    if (typeof text === 'string' && !('deny' in r && r.deny !== undefined)) {
+      const c = checklisteLesen(text)
+      if (c.punkte.length) {
+        await update($, aufgabenAtom, x => ({ ...x, liste: { quelle: 'checkliste' as const, titel: c.titel, punkte: c.punkte, geaendert: new Date().toISOString() } }))
+      }
+    }
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'TodoWrite' }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId === undefined && !('deny' in r && r.deny !== undefined)) {
+      const punkte = todosLesen(e.todos)
+      await update($, aufgabenAtom, x => ({ ...x, liste: { quelle: 'todo' as const, punkte, geaendert: new Date().toISOString() } }))
+    }
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'TaskCreate' }, async ($, e, next) => {
+    const r = await next(e)
+    if ('deny' in r && r.deny !== undefined) return r
+    const id = taskIdAusErgebnis(r.result) ?? taskIdAusErgebnis(r.text)
+    if (id) await update($, aufgabenAtom, x => tasksSetzen(x, taskAnlegen(x.tasks, id, e.subject)))
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'TaskUpdate' }, async ($, e, next) => {
+    const r = await next(e)
+    if ('deny' in r && r.deny !== undefined) return r
+    await update($, aufgabenAtom, x => tasksSetzen(x, taskAendern(x.tasks, e.taskId, { status: e.status, subject: e.subject })))
+    return r
   }).catch(($, e, next) => next(e))
 
   // Wächter: kein Push direkt auf main/master.
@@ -677,6 +837,7 @@ Aktuelle Einstellungen: ${JSON.stringify({ ...cfg, regeln: undefined })}`
     const { Box, Text, Button, Link } = $.ui.resolve(e)
     const l = await lage($)
     const a = await read($, arbeitAtom)
+    const aufg = (await read($, aufgabenAtom)).liste
     const abw = weichtAb(l.empfehlung, l.modell, l.effort)
     const k = l.kontextProzent
     const kFarbe = k === undefined ? undefined : k >= cfg.kontextRot ? 'red' : k >= cfg.kontextGelb ? 'yellow' : 'green'
@@ -699,6 +860,20 @@ Aktuelle Einstellungen: ${JSON.stringify({ ...cfg, regeln: undefined })}`
             const label = `${i.stand === 'fertig' ? '✓ ' : ''}#${i.nummer} ${i.titel ?? ''}`
             return url ? <Link href={url}>{label}</Link> : <Text>{label}</Text>
           })}
+        </Box>
+        <Box flexDirection="column">
+          <Text bold>Aufgaben</Text>
+          {!aufg && <Text dimColor>Keine Aufgabenliste.</Text>}
+          {aufg && (
+            <Text>
+              {zaehlen(aufg.punkte).fertig} von {aufg.punkte.length} erledigt
+            </Text>
+          )}
+          {aufg?.punkte.slice(0, 12).map((p, n) => (
+            <Text key={`p${n}`} color={p.stand === 'dran' ? 'yellow' : undefined} dimColor={p.stand === 'fertig'}>
+              {p.stand === 'fertig' ? '✓' : p.stand === 'dran' ? '✱' : '○'} {p.text}
+            </Text>
+          ))}
         </Box>
         <Box flexDirection="column">
           <Text bold>Empfehlung</Text>

@@ -9,6 +9,7 @@ Eine Mod für Claude (Claude Code und Claude Projects), die den Überblick über
 - **Automatik**, je Thread oder für das ganze Projekt. Die Obergrenze (Standard Opus) gilt auch dort, Fable nur, wenn der Nutzer es selbst nennt.
 - **Cockpit-Seite** (Artifact mit Datenbank): Fortschrittsringe und Balken für Threads, Issues, 5-Stunden- und Wochenlimit mit Prognose, Threads nach Projekt gegliedert, Meilenstein-Fortschritt, Filter, Limit-Verlauf, „Alle Empfehlungen übernehmen“, Wartet auf dich, offene PRs, Verbrauch.
 - **Panel und Statuszeile** in Claude Code Desktop und im Terminal (`/cockpit`).
+- **Aufgabenliste je Thread**: Die Cockpit-Seite zeigt für jeden Thread seine interne Aufgabenliste mit Fortschritt (fertig ✓, dran ✱, offen ○), den Schritt, an dem er gerade ist, und aufgeklappt alle Punkte. Quellen: die Fortschritts-Checkliste in Projects-Threads, `TodoWrite` und `TaskCreate`/`TaskUpdate` in Claude Code. Die Mod schreibt die Liste bei jedem Aufruf mit; für Threads ohne (neue) Mod liest sie die Liste alle zehn Minuten aus deren Sitzungsverlauf (`claude-code-remote` `list_events`, höchstens vier Threads je Durchgang, nur nach neuer Aktivität). Solche Listen sind auf der Seite mit „aus dem Verlauf gelesen“ markiert.
 - **Wächter**: Kontext-Übergabe ab 85 %, Limit-Warnung ab 80 %, kein Push direkt auf main/master, keine Modellwahl über der Obergrenze.
 
 ## Was nicht geht

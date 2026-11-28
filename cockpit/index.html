@@ -99,9 +99,9 @@ a{color:var(--accent);text-underline-offset:2px}
 code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-radius:4px}
 .stale{opacity:.5}
 .wrap{max-width:1100px}
-.tbl table{min-width:900px;table-layout:fixed}
+.tbl table{min-width:1020px;table-layout:fixed}
 .tbl .bar{width:44px;margin-right:4px}
-.tbl th:nth-child(1){width:17%}.tbl th:nth-child(2){width:28%}.tbl th:nth-child(3){width:12%}.tbl th:nth-child(4){width:12%}.tbl th:nth-child(5){width:17%}.tbl th:nth-child(6){width:14%}
+.tbl th:nth-child(1){width:15%}.tbl th:nth-child(2){width:22%}.tbl th:nth-child(3){width:19%}.tbl th:nth-child(4){width:10%}.tbl th:nth-child(5){width:9%}.tbl th:nth-child(6){width:13%}.tbl th:nth-child(7){width:12%}
 .tbl td{overflow-wrap:anywhere}
 .tbl td .issue-list a,.tbl td .issue-list span.ms{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tbl td .issue-list{gap:3px}
@@ -144,12 +144,23 @@ select{font:500 .82rem var(--f-body);color:var(--ink);background:var(--surface);
 .spark polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke}
 .legend{display:flex;gap:16px;font-size:.78rem;color:var(--muted)}
 details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted)}
+/* Aufgabenliste je Thread */
+.aufg{display:flex;flex-direction:column;gap:4px;min-width:0}
+.aufg .kopf{display:flex;gap:8px;align-items:center}
+.aufg .kopf .pbar{flex:1 1 60px;height:7px}
+.aufg .jetzt{font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aufg details > summary{font:500 .74rem var(--f-body)}
+.aufg ol{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:.78rem}
+.aufg li{display:grid;grid-template-columns:1.1em 1fr;gap:4px}
+.aufg li.fertig{color:var(--muted)} .aufg li.fertig span:last-child{text-decoration:line-through}
+.aufg li.dran{color:var(--warn);font-weight:500}
+.aufg .q{font-size:.7rem;color:var(--muted)}
 </style>
 <div class="wrap" style="gap:28px">
   <header style="display:flex;flex-direction:column;gap:6px">
     <span class="eyebrow" id="aktualisiert">Cockpit · lädt …</span>
     <h1>Thread-Cockpit</h1>
-    <p class="lead">Woran jeder Thread arbeitet, mit welchem Modell, wie voll sein Kontext ist und was er stattdessen nehmen sollte. Jeder Thread trägt sich nach jeder Runde selbst ein.</p>
+    <p class="lead">Woran jeder Thread arbeitet, mit welchem Modell, wie voll sein Kontext ist und was er stattdessen nehmen sollte und wie weit seine eigene Aufgabenliste ist. Jeder Thread trägt sich nach jeder Runde selbst ein.</p>
   <div class="themes" id="themes" role="group" aria-label="Farbschema"></div>
   </header>
 
@@ -215,12 +226,50 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   const ZUSTAND = { working: ['arbeitet', 'p-ok'], blocked: ['wartet auf dich', 'p-warn'], review_ready: ['bereit zur Prüfung', 'p-warn'], done: ['fertig', 'p-ok'], failed: ['fehlgeschlagen', 'p-bad'], stopped: ['gestoppt', 'p-bad'] }
   const stufe = p => p >= 85 ? 'b' : p >= 70 ? 'w' : ''
 
-  let threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null
+  let threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null, aufgabenDocs = new Map()
   let filterProjekt = '', zeigeAlt = false
 
   const standThreads = () => { const m = new Map(); for (const d of standDocs) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
   const standPrs = () => { const m = new Map(); for (const d of standDocs) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
   const frischester = () => [...standDocs].sort((a, b) => String(b.aktualisiert).localeCompare(String(a.aktualisiert)))[0]
+
+  // Link zu jedem Thread: aus seiner Meldung, aus dem Projektstand oder nach dem Muster eines gemeldeten Threads.
+  function threadLinkVon(id) {
+    const direkt = sicherUrl(threads.find(x => x.id === id)?.link) || sicherUrl(standThreads().find(x => x.id === id)?.link)
+    if (direkt) return direkt
+    for (const t of threads) {
+      const l = sicherUrl(t.link)
+      if (l && t.id && l.includes(t.id) && /^cmsg_/.test(id ?? '')) return l.split(t.id).join(id)
+    }
+    return null
+  }
+
+  // Aufgabenliste: eigene Meldung des Threads oder aus seinem Verlauf gelesen; die neuere zählt.
+  function aufgabenVon(id) {
+    const a = threads.find(x => x.id === id)?.aufgaben, b = aufgabenDocs.get(id)
+    if (a && b) return String(a.geaendert) >= String(b.geaendert) ? a : b
+    return a ?? b ?? null
+  }
+  const STAND_ZEICHEN = { fertig: '✓', dran: '✱', offen: '○' }
+  const QUELLE = { checkliste: 'Checkliste', todo: 'To-do-Liste', tasks: 'Aufgabenliste' }
+  function aufgabenZelle(id) {
+    const a = aufgabenVon(id)
+    const punkte = a?.punkte ?? []
+    if (!punkte.length) return el('span', { class: 'muted', text: '–' })
+    const f = punkte.filter(p => p.stand === 'fertig').length, d = punkte.filter(p => p.stand === 'dran').length
+    const jetzt = punkte.find(p => p.stand === 'dran') ?? punkte.find(p => p.stand === 'offen')
+    const liste = el('ol', {}, ...punkte.map(p => el('li', { class: p.stand }, el('span', { 'aria-hidden': 'true', text: STAND_ZEICHEN[p.stand] ?? '○' }), el('span', { text: p.text }))))
+    const quelle = `${QUELLE[a.quelle] ?? 'Liste'}${a.herkunft === 'verlauf' ? ' · aus dem Verlauf gelesen' : ''}${a.geaendert ? ' · ' + tagZeit(a.geaendert) : ''}`
+    return el('div', { class: 'aufg' },
+      el('div', { class: 'kopf' }, segmente(f, d, punkte.length), el('span', { class: 'nw muted', text: `${f}/${punkte.length}` })),
+      jetzt ? el('div', { class: 'jetzt', title: jetzt.text, text: (jetzt.stand === 'dran' ? '✱ ' : 'als Nächstes: ') + jetzt.text }) : el('div', { class: 'jetzt muted', text: 'alles erledigt' }),
+      el('details', {}, el('summary', { text: `${f} fertig · ${d} dran · ${punkte.length - f - d} offen` }), a.titel ? el('div', { class: 'q', text: a.titel }) : null, liste, el('div', { class: 'q', text: quelle })))
+  }
+  function aufgabenZaehlen(ids) {
+    let fertig = 0, dran = 0, gesamt = 0, mit = 0
+    for (const id of ids) { const p = aufgabenVon(id)?.punkte ?? []; if (!p.length) continue; mit++; gesamt += p.length; fertig += p.filter(x => x.stand === 'fertig').length; dran += p.filter(x => x.stand === 'dran').length }
+    return { fertig, dran, offen: gesamt - fertig - dran, gesamt, mit }
+  }
 
   function issueLink(i) {
     const text = `${i.stand === 'fertig' ? '✓ ' : ''}#${i.nummer}${i.titel ? ' ' + i.titel : ''}`
@@ -288,7 +337,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   function projektVon(t) { return t.projekt || (t.repo ? t.repo.split('/').pop() : null) || 'Ohne Projekt' }
 
   function threadZeile(t, jetzt, zustandVon, alt) {
-    const link = sicherUrl(t.link)
+    const link = threadLinkVon(t.id)
     const titel = /^cmsg_/.test(t.titel ?? '') ? (standThreads().find(x => x.id === t.id)?.titel || 'Unbenannter Thread') : t.titel
     const name = link ? el('a', { class: 'tname', href: link, target: '_blank', rel: 'noopener', text: titel }) : el('span', { class: 'tname', text: titel })
     const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { class: 'ms muted', text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(i => { const a = issueLink(i); a.title = a.textContent; return a }))
@@ -304,6 +353,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     return el('tr', { class: alt ? 'stale' : '' },
       el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
       el('td', {}, iss),
+      el('td', {}, aufgabenZelle(t.id)),
       el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
       el('td', {}, t.kontext != null ? el('div', { class: 'nw' }, bar(t.kontext), ` ${t.kontext} %`) : '–'),
       el('td', {}, emp),
@@ -312,7 +362,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
   function tabelle(zeilen) {
     return el('div', { class: 'tbl' }, el('table', {},
-      el('thead', {}, el('tr', {}, ...['Thread', 'Meilenstein · Issues', 'Modell · Effort', 'Kontext', 'Empfehlung', 'Zustand'].map(h => el('th', { text: h })))),
+      el('thead', {}, el('tr', {}, ...['Thread', 'Meilenstein · Issues', 'Aufgaben', 'Modell · Effort', 'Kontext', 'Empfehlung', 'Zustand'].map(h => el('th', { text: h })))),
       el('tbody', {}, ...zeilen)))
   }
 
@@ -380,12 +430,15 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const gesamtThreads = sThreads.length || threads.length
     const aktiv = sThreads.filter(t => t.zustand === 'working').length || (sThreads.length ? 0 : threads.length)
     const z = issuesZaehlen(threads)
+    const offeneIds = [...new Set([...threads.map(t => t.id), ...sThreads.filter(t => t.zustand !== 'done').map(t => t.id)])].filter(id => zustandVon(id) !== 'done')
+    const az = aufgabenZaehlen(offeneIds)
     const fr = frischester() ?? {}
 
     // Kennzahlen mit Fortschrittsringen
     const kp = $('kpis'); kp.replaceChildren(
       kpi(gesamtThreads ? aktiv / gesamtThreads * 100 : 0, `${aktiv}`, `${aktiv} von ${gesamtThreads} aktiv`, [`${wartend.length} warten auf dich`], ''),
       kpi(z.gesamt ? z.fertig / z.gesamt * 100 : 0, z.gesamt ? `${z.fertig}/${z.gesamt}` : '–', `${z.fertig} Issues erledigt`, z.gesamt ? [`${z.dran} in Arbeit · ${z.offen} offen`] : ['noch nichts gemeldet'], ''),
+      kpi(az.gesamt ? az.fertig / az.gesamt * 100 : 0, az.gesamt ? `${az.fertig}/${az.gesamt}` : '–', `${az.fertig} Aufgaben erledigt`, az.gesamt ? [`${az.dran} dran · ${az.offen} offen`, `in ${az.mit} laufenden Threads`] : ['noch keine Aufgabenliste'], ''),
       limitKachel(fr.limit5, '5-Stunden-Limit', fr.limit5Ende, 'l5', false),
       limitKachel(fr.limit7, 'Wochenlimit', fr.limit7Ende, 'l7', true))
 
@@ -402,7 +455,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     for (const t of threads) if (t.kontext != null && t.kontext >= 85) dringend.push([t.id, t.titel, `Kontext ${t.kontext} %`, 'p-bad'])
     $('dringend-box').hidden = dringend.length === 0
     for (const [id, titel, grund, kl] of dringend) {
-      const l = sicherUrl(threads.find(x => x.id === id)?.link)
+      const l = threadLinkVon(id)
       const name = /^cmsg_/.test(titel ?? '') ? 'Unbenannter Thread' : titel
       dr.append(el('li', {}, el('span', { class: 'pill ' + kl, text: grund }), l ? el('a', { href: l, target: '_blank', rel: 'noopener', text: name }) : el('span', { text: name })))
     }
@@ -432,7 +485,15 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
         ausgeblendet && zeilen.length ? el('div', { class: 'empty muted', text: `${ausgeblendet} erledigte oder ältere ausgeblendet` }) : null))
     }
     if (ungemeldet.length && !sel.value) {
-      const zeilen = ungemeldet.map(t => { const zz = ZUSTAND[t.zustand] ?? [t.zustand || 'unbekannt', 'p-ok']; return el('tr', { class: 'stale' }, el('td', { text: t.titel }), el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }), el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }), el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] }))) })
+      const zeilen = ungemeldet.map(t => {
+        const zz = ZUSTAND[t.zustand] ?? [t.zustand || 'unbekannt', 'p-ok']
+        const l = threadLinkVon(t.id)
+        return el('tr', { class: 'stale' },
+          el('td', {}, l ? el('a', { class: 'tname', href: l, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { class: 'tname', text: t.titel })),
+          el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }),
+          el('td', {}, aufgabenZelle(t.id)), el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }),
+          el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] })))
+      })
       g.append(el('details', { class: 'pgroup' }, el('summary', { class: 'empty', text: `Noch nicht gemeldet (${ungemeldet.length})` }), tabelle(zeilen)))
     }
 
@@ -449,7 +510,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const w = $('warten'); w.replaceChildren()
     if (wartend.length === 0) w.append(el('li', { class: 'muted', text: 'Nichts offen.' }))
     for (const t of wartend) {
-      const link = sicherUrl(threads.find(x => x.id === t.id)?.link)
+      const link = threadLinkVon(t.id)
       w.append(el('li', {}, link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })))
     }
 
@@ -492,6 +553,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     if (!db) { $('aktualisiert').textContent = 'Cockpit · Datenbank nicht erreichbar'; return }
     const fehler = e => { console.warn(e); $('aktualisiert').textContent = 'Cockpit · Daten konnten nicht geladen werden' }
     db.collection('threads').onSnapshot(s => { threads = s.docs.map(d => ({ id: d.id, ...d.data() })); render() }, fehler)
+    db.collection('aufgaben').onSnapshot(s => { aufgabenDocs = new Map(s.docs.map(d => [d.id, d.data()])); render() }, fehler)
     db.collection('anfragen').onSnapshot(s => { anfragen = new Set(s.docs.map(d => d.id)); render() }, fehler)
     db.collection('projekt').onSnapshot(s => {
       standDocs = []
