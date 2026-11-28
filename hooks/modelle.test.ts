@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { STANDARD, empfehlen, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
+import { STANDARD, empfehlen, standardEffort, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
 
 test('Umsetzung empfiehlt Sonnet mittel, Recherche Opus hoch', () => {
   expect(empfehlen('umsetzung', STANDARD, undefined)?.familie).toBe('sonnet')
@@ -48,4 +48,10 @@ test('Statuszeile enthält Meilenstein, Issues, Modell und Kontext', () => {
   expect(z).toContain('Fertig [#903 X]')
   expect(z).toContain('Opus 5.5 · hoch')
   expect(z).toContain('Übergabe schreiben')
+})
+
+test('Standard-Effort je Familie und großer Umbau bleibt bei Opus mittel', () => {
+  expect(standardEffort('claude-opus-5-5')).toBe('medium')
+  expect(standardEffort('claude-sonnet-5-5')).toBe('high')
+  expect(empfehlen('umbau', STANDARD, undefined)).toMatchObject({ familie: 'opus', effort: 'medium' })
 })

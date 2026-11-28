@@ -54,8 +54,8 @@ export const STANDARD: Einstellungen = {
     konzept: { familie: 'opus', effort: 'high', grund: 'Konzept und Entwurf brauchen Überblick' },
     issues: { familie: 'opus', effort: 'high', grund: 'Issues schreiben legt die Qualität fest' },
     fehlersuche: { familie: 'opus', effort: 'high', grund: 'Fehlersuche braucht Tiefe' },
-    umsetzung: { familie: 'sonnet', effort: 'medium', grund: 'Umsetzung nach freigegebenem Entwurf' },
-    umbau: { familie: 'opus', effort: 'high', grund: 'Großer Umbau über viele Dateien' },
+    umsetzung: { familie: 'sonnet', effort: 'medium', grund: 'Kleines bis mittleres Issue nach freigegebenem Entwurf' },
+    umbau: { familie: 'opus', effort: 'medium', grund: 'Großer Umbau über viele Dateien' },
     korrektur: { familie: 'sonnet', effort: 'low', grund: 'Kleine Korrektur' },
     doku: { familie: 'sonnet', effort: 'low', grund: 'Doku nachziehen' },
     ci: { familie: 'haiku', effort: 'low', grund: 'Nur nachsehen' },
@@ -100,6 +100,14 @@ export function effortName(e: Effort | number | string | undefined): string {
   if (e === undefined) return 'Standard'
   if (typeof e === 'number') return String(e)
   return EFFORT_NAME[e as Effort] ?? e
+}
+
+/** Standard-Effort je Modellfamilie laut Anthropic-Doku (Modellwahl). */
+export function standardEffort(modell: string | undefined): Effort | undefined {
+  const f = familieVon(modell)
+  if (f === 'fable' || f === 'sonnet') return 'high'
+  if (f === 'opus' || f === 'haiku') return 'medium'
+  return undefined
 }
 
 export function istEffort(e: unknown): e is Effort {

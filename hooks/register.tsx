@@ -12,6 +12,7 @@ import {
   familieVon,
   issueUrl,
   istEffort,
+  standardEffort,
   modellName,
   statuszeile,
   ueberGrenze,
@@ -191,7 +192,7 @@ async function lage($: E$): Promise<Lage> {
     meilenstein: a.meilenstein,
     issues: a.issues,
     modell: await aktuellesModell($),
-    effort: schritt.effort,
+    effort: schritt.effort ?? standardEffort(await aktuellesModell($)),
     kontextProzent: nutzung.kontext,
     empfehlung: empfehlen(a.art, cfg, nutzung.limit5),
     automatik: t.automatik ?? cfg.automatik,
@@ -365,7 +366,11 @@ export const register: Register = on => {
       inputSchema: {
         type: 'object',
         properties: {
-          aufgabenart: { type: 'string', enum: [...AUFGABENARTEN] },
+          aufgabenart: {
+            type: 'string',
+            enum: [...AUFGABENARTEN],
+            description: 'umsetzung = kleines bis mittleres Issue nach freigegebenem Entwurf; umbau = großer Umbau über viele Dateien; korrektur = kleine Korrektur',
+          },
           meilenstein: { type: 'string', description: 'Name des Meilensteins, z. B. „Sprint 28.11.“' },
           repo: { type: 'string', description: 'GitHub-Repository als owner/name' },
           issues: {
