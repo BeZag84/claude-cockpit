@@ -22,6 +22,8 @@ import {
   type Aufgaben,
   type Aufruf,
   type Ergebnis,
+  ciAusLaeufen,
+  type CiStand,
 } from './lib/aufgaben'
 import {
   AUFGABENARTEN,
@@ -403,9 +405,7 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   await dbSetzen($, 'threads', id, zeile)
 
   // Projektstand: Threads, die auf dich warten, offene PRs, Limits.
-  const prs = ((relayJson(await hearthbot($, 'list_prs', {}))?.pull_requests ?? []) as {
-    repo?: string; number?: number; title?: string; state?: string; url?: string; session_id?: string
-  }[]).map(p => ({ repo: p.repo, nummer: p.number, titel: p.title, zustand: p.state, url: p.url }))
+  const prs = await prsMitCi($, threads)
   if (threads.length === 0 && prs.length === 0) return
   // Ein Stand je Claude-Projekt, damit mehrere Projekte sich nicht überschreiben.
   const schluessel = (projekt ?? 'allgemein').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'allgemein'
@@ -422,6 +422,55 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   })
   await verlaufErgaenzen($, jetzt)
   await fremdeAufgabenAbgleichen($, threads.filter(x => x.id !== id)).catch(() => undefined)
+}
+
+// ---------------------------------------------------------------- Pull Requests und CI
+
+type PrZeile = {
+  repo?: string; nummer?: number; titel?: string; zustand?: string; url?: string
+  branch?: string; thread?: string | null; ci?: CiStand | null
+}
+
+/**
+ * Alle PRs des Projekts (nicht nur die 25 ältesten), neueste zuerst, mit dem Thread, der sie
+ * geöffnet hat. Für offene PRs kommt der CI-Stand dazu: läuft, grün oder rot, die wievielte
+ * Runde auf dem Branch und ob ein Lauf wiederholt wurde.
+ */
+/** CI-Stand je PR kurz merken, damit nicht jede Runde GitHub fragt. */
+const ciMerker = new Map<string, { zeit: number; ci: CiStand }>()
+
+async function prsMitCi($: E$, threads: ProjektThread[]): Promise<PrZeile[]> {
+  const roh = (relayJson(await hearthbot($, 'list_prs', { limit: 100 }))?.pull_requests ?? []) as {
+    repo?: string; number?: number; title?: string; state?: string; url?: string; session_id?: string; head_ref?: string
+  }[]
+  const threadVon = new Map(threads.filter(t => t.sitzung).map(t => [t.sitzung as string, t.id]))
+  const prs: PrZeile[] = roh
+    .map(p => ({
+      repo: p.repo, nummer: p.number, titel: p.title, zustand: p.state, url: p.url, branch: p.head_ref,
+      thread: threadVon.get(sitzungsId(p.session_id) ?? '') ?? null,
+      ci: null as CiStand | null,
+    }))
+    .sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0))
+  const offen = prs.filter(p => (p.zustand === 'open' || p.zustand === 'draft') && p.branch && p.repo?.includes('/'))
+  for (const p of offen.slice(0, 8)) {
+    const merk = ciMerker.get(p.url ?? '')
+    if (merk && Date.now() - merk.zeit < 90_000) {
+      p.ci = merk.ci
+      continue
+    }
+    const [owner, repo] = (p.url?.match(/github\.com\/([^/]+)\/([^/]+)\//)?.slice(1) ?? (p.repo as string).split('/')) as [string, string]
+    try {
+      const r = await $.mcp.call('github', 'actions_list', {
+        method: 'list_workflow_runs', owner, repo, perPage: 30, workflow_runs_filter: { branch: p.branch },
+      })
+      p.ci = ciAusLaeufen(mcpText(r))
+      ciMerker.set(p.url ?? '', { zeit: Date.now(), ci: p.ci })
+    } catch {
+      p.ci = null
+    }
+  }
+  // Offene zuerst, dann die zuletzt gemergten; mehr braucht die Kachel nicht.
+  return [...offen, ...prs.filter(p => !offen.includes(p)).slice(0, 15)]
 }
 
 // ---------------------------------------------------------------- Aufgabenlisten

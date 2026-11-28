@@ -216,3 +216,43 @@ export function cockpitAusListe(text: string): string | undefined {
 export function eigenerZustandNachRunde(ende: 'done' | 'blocked' | 'working' | undefined): 'done' | 'blocked' | 'review_ready' {
   return ende === 'done' ? 'done' : ende === 'blocked' ? 'blocked' : 'review_ready'
 }
+
+// ---------------------------------------------------------------- Pull Requests und CI
+
+export type CiStand = {
+  /** laeuft: ein Lauf wartet oder läuft; gruen/rot: letzter Lauf fertig; keine: keine Läufe für den Branch */
+  zustand: 'laeuft' | 'gruen' | 'rot' | 'keine'
+  /** wievielte CI-Runde auf diesem Branch (je Commit eine Runde, egal wie viele Workflows) */
+  lauf: number
+  /** Wiederholung des letzten Laufs (run_attempt), 1 = erster Versuch */
+  versuch: number
+  url?: string
+}
+
+type Lauf = { head_sha?: string; status?: string; conclusion?: string | null; run_attempt?: number; created_at?: string; html_url?: string }
+
+/** Wertet die Workflow-Läufe eines PR-Branches aus (Antwort von actions_list / list_workflow_runs). */
+export function ciAusLaeufen(text: string): CiStand {
+  let laeufe: Lauf[] = []
+  try {
+    const start = text.indexOf('{')
+    const j = JSON.parse(start >= 0 ? text.slice(start, text.lastIndexOf('}') + 1) : '{}') as { workflow_runs?: Lauf[] }
+    laeufe = j.workflow_runs ?? []
+  } catch {
+    laeufe = []
+  }
+  if (laeufe.length === 0) return { zustand: 'keine', lauf: 0, versuch: 0 }
+  const shas = [...new Set(laeufe.map(l => l.head_sha ?? ''))].filter(Boolean)
+  const neu = [...laeufe].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+  const neuesterSha = neu[0]?.head_sha
+  const runde = neu.filter(l => l.head_sha === neuesterSha)
+  const laeuft = runde.some(l => l.status !== 'completed')
+  const rot = runde.some(l => l.status === 'completed' && l.conclusion && !['success', 'skipped', 'neutral'].includes(l.conclusion))
+  const vorne = runde.find(l => l.status !== 'completed') ?? runde.find(l => l.conclusion && l.conclusion !== 'success') ?? runde[0]
+  return {
+    zustand: laeuft ? 'laeuft' : rot ? 'rot' : 'gruen',
+    lauf: Math.max(1, shas.length),
+    versuch: Math.max(1, ...runde.map(l => l.run_attempt ?? 1)),
+    url: vorne?.html_url,
+  }
+}

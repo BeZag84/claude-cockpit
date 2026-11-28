@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { eigenerZustandNachRunde, cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
+import { ciAusLaeufen, eigenerZustandNachRunde, cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
 
 test('Projects-Checkliste: Kopf und Schritte mit ✓ ✱ ○', () => {
   const c = checklisteLesen('Thread-Cockpit: To-do-Listen\n\n✓ Code ansehen\n✱ Integration bauen\n○ PR öffnen')
@@ -93,4 +93,15 @@ test('Zustand am Rundenende', () => {
   expect(eigenerZustandNachRunde('blocked')).toBe('blocked')
   expect(eigenerZustandNachRunde('working')).toBe('review_ready')
   expect(eigenerZustandNachRunde(undefined)).toBe('review_ready')
+})
+
+test('CI-Stand aus Workflow-Läufen: Runde je Commit, Versuch, läuft/grün/rot', () => {
+  const lauf = (sha: string, status: string, conclusion: string | null, t: string, attempt = 1) =>
+    ({ head_sha: sha, status, conclusion, created_at: t, run_attempt: attempt, html_url: `https://github.com/x/y/actions/runs/${sha}${t}` })
+  const text = (l: object[]) => `Daten: ${JSON.stringify({ total_count: l.length, workflow_runs: l })}`
+  expect(ciAusLaeufen(text([]))).toEqual({ zustand: 'keine', lauf: 0, versuch: 0 })
+  expect(ciAusLaeufen(text([lauf('a', 'completed', 'failure', '1'), lauf('b', 'in_progress', null, '2')]))).toMatchObject({ zustand: 'laeuft', lauf: 2, versuch: 1 })
+  expect(ciAusLaeufen(text([lauf('a', 'completed', 'success', '1'), lauf('a', 'completed', 'failure', '2', 2)]))).toMatchObject({ zustand: 'rot', lauf: 1, versuch: 2 })
+  expect(ciAusLaeufen(text([lauf('a', 'completed', 'failure', '1'), lauf('b', 'completed', 'success', '2'), lauf('c', 'completed', 'success', '3'), lauf('c', 'completed', 'skipped', '3')]))).toMatchObject({ zustand: 'gruen', lauf: 3 })
+  expect(ciAusLaeufen('kaputt').zustand).toBe('keine')
 })

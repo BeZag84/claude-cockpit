@@ -231,6 +231,26 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
   const standThreads = () => { const m = new Map(); for (const d of standDocs) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
   const standPrs = () => { const m = new Map(); for (const d of standDocs) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
+  // Neuester PR, den ein Thread geöffnet hat (offene vor gemergten).
+  const prVonThread = id => { const l = standPrs().filter(p => p.thread === id); return l.find(p => p.zustand === 'open' || p.zustand === 'draft') ?? l.sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0))[0] }
+  const PRZ = { open: ['offen', 'p-warn'], draft: ['Entwurf', 'p-warn'], merged: ['gemergt', 'p-ok'], closed: ['geschlossen', 'p-bad'] }
+  function ciPill(ci) {
+    if (!ci) return null
+    if (ci.zustand === 'keine') return el('span', { class: 'pill', style: 'background:var(--line);color:var(--muted)', text: 'keine CI' })
+    const runde = ci.lauf > 1 ? ` · Runde ${ci.lauf}` : ''
+    const versuch = ci.versuch > 1 ? ` · Versuch ${ci.versuch}` : ''
+    const [text, klasse] = ci.zustand === 'laeuft' ? ['CI läuft', 'p-warn'] : ci.zustand === 'gruen' ? ['CI grün', 'p-ok'] : ['CI rot', 'p-bad']
+    const url = sicherUrl(ci.url)
+    const pill = el('span', { class: 'pill ' + klasse, style: 'white-space:normal;border-radius:10px', text: text + runde + versuch, title: `${ci.lauf}. CI-Runde auf diesem Branch` + (ci.versuch > 1 ? `, ${ci.versuch}. Versuch` : '') })
+    return url ? el('a', { href: url, target: '_blank', rel: 'noopener', style: 'text-decoration:none' }, pill) : pill
+  }
+  function prZeile(pr) {
+    if (!pr) return null
+    const z = PRZ[pr.zustand] ?? [pr.zustand ?? '?', 'p-ok']
+    const url = sicherUrl(pr.url)
+    const nr = url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `PR #${pr.nummer}` }) : el('span', { text: `PR #${pr.nummer}` })
+    return el('div', { style: 'margin-top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:3px' }, nr, el('span', { class: 'pill ' + z[1], text: z[0] }), pr.zustand === 'open' || pr.zustand === 'draft' ? ciPill(pr.ci) : null)
+  }
   const frischester = () => [...standDocs].sort((a, b) => String(b.aktualisiert).localeCompare(String(a.aktualisiert)))[0]
 
   // Link zu jedem Thread: aus seiner Meldung, aus dem Projektstand oder nach dem Muster eines gemeldeten Threads.
@@ -361,7 +381,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
       el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
       el('td', {}, t.kontext != null ? el('div', { class: 'nw' }, bar(t.kontext), ` ${t.kontext} %`) : '–'),
       el('td', {}, emp),
-      el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] })))
+      el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }), prZeile(prVonThread(t.id))))
   }
 
   function tabelle(zeilen) {
@@ -497,7 +517,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
           el('td', {}, l ? el('a', { class: 'tname', href: l, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { class: 'tname', text: t.titel })),
           el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }),
           el('td', {}, aufgabenZelle(t.id)), el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }),
-          el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] })))
+          el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] }), prZeile(prVonThread(t.id))))
       })
       g.append(el('details', { class: 'pgroup' }, el('summary', { class: 'empty', text: `Noch nicht gemeldet (${ungemeldet.length})` }), tabelle(zeilen)))
     }
@@ -522,12 +542,23 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const p = $('prs'); p.replaceChildren()
     const prs = standPrs()
     const offenePrs = prs.filter(x => x.zustand === 'open' || x.zustand === 'draft')
+    const gemergt = prs.filter(x => x.zustand === 'merged').sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0)).slice(0, 5)
     if (prs.length === 0) p.append(el('li', { class: 'muted', text: 'Keine Angaben.' }))
-    else if (offenePrs.length === 0) p.append(el('li', {}, el('span', { class: 'pill p-ok', text: 'alles gemergt' }), el('span', { text: 'Deploy möglich' })))
-    for (const x of offenePrs) {
+    else if (offenePrs.length === 0) p.append(el('li', {}, el('span', { class: 'pill p-ok', text: 'nichts offen' }), el('span', { text: 'alles gemergt, Deploy möglich' })))
+    const prEintrag = (x, pill) => {
       const url = sicherUrl(x.url)
       const text = `#${x.nummer} ${x.titel ?? ''}`
-      p.append(el('li', {}, el('span', { class: 'pill p-warn', text: x.zustand === 'draft' ? 'Entwurf' : 'offen' }), url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text })))
+      const repo = x.repo ? x.repo.split('/').pop() : ''
+      const tl = x.thread ? threadLinkVon(x.thread) : null
+      return el('li', { style: 'flex-wrap:wrap' }, pill,
+        url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text }),
+        el('span', { class: 'muted', style: 'font-size:.72rem' }, repo, tl ? ' · ' : '', tl ? el('a', { href: tl, target: '_blank', rel: 'noopener', text: 'Thread' }) : ''),
+        ciPill(x.ci))
+    }
+    for (const x of offenePrs) p.append(prEintrag(x, el('span', { class: 'pill p-warn', text: x.zustand === 'draft' ? 'Entwurf' : 'offen' })))
+    if (gemergt.length) {
+      p.append(el('li', { class: 'muted', style: 'font-size:.74rem;padding-top:6px', text: 'Zuletzt gemergt' }))
+      for (const x of gemergt) p.append(prEintrag(x, el('span', { class: 'pill p-ok', text: 'gemergt' })))
     }
 
     // Verbrauch als Balken
