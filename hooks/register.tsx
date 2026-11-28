@@ -7,6 +7,8 @@ import {
   LEERE_TASKS,
   ausVerlauf,
   checklisteLesen,
+  cockpitAusListe,
+  threadLinkFuer,
   ereignisseLesen,
   hatVolleListe,
   sitzungsId,
@@ -81,6 +83,8 @@ let kontextWarnungGezeigt = false
 let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; limit7Ende?: string; kosten?: number } = {}
 const titelCache = new Map<string, string>()
 let letzterAbgleich = 0
+let cockpitGesucht = false
+let modVersion: string | undefined
 
 // ---------------------------------------------------------------- Hilfen
 
@@ -101,7 +105,35 @@ async function ladeEinstellungen($: E$): Promise<Einstellungen> {
   } catch {
     cfg = STANDARD
   }
+  if (!cfg.cockpitUrl && !cockpitGesucht) await cockpitFinden($)
   return cfg
+}
+
+/**
+ * Ohne eingetragene Cockpit-Seite: die Seite „Thread-Cockpit“ aus der Artifact-Liste nehmen
+ * (angeheftete zuerst) und für dieses Projekt speichern. So meldet sich jedes Projekt ohne Einrichtung.
+ */
+async function cockpitFinden($: E$): Promise<void> {
+  cockpitGesucht = true
+  try {
+    const r = await $.tool.call({ tool: 'Artifact', action: 'list', limit: 100 } as never)
+    if ('deny' in r && r.deny !== undefined) return
+    const url = cockpitAusListe(String((r as { text?: string }).text ?? ''))
+    if (url) await speichereEinstellungen($, { cockpitUrl: url })
+  } catch {
+    // Ohne Artifact-Werkzeug bleibt es bei der Einrichtung von Hand (einrichten).
+  }
+}
+
+async function eigeneVersion($: E$): Promise<string | undefined> {
+  if (modVersion !== undefined) return modVersion
+  try {
+    const p = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: string }
+    modVersion = p.version ?? ''
+  } catch {
+    modVersion = ''
+  }
+  return modVersion
 }
 
 async function speichereEinstellungen($: E$, patch: Partial<Einstellungen>): Promise<void> {
@@ -337,7 +369,8 @@ async function berichten($: E$): Promise<void> {
   const zeile = {
     id,
     titel: threadTitel ?? id,
-    link: cfg.threadLink ? cfg.threadLink.replace('{thread}', id) : null,
+    link: threadLinkFuer(id, cfg.threadLink),
+    modVersion: (await eigeneVersion($)) || null,
     meilenstein: a.meilenstein ?? null,
     aufgabenart: a.art ?? null,
     repo: repo ?? null,
@@ -372,7 +405,7 @@ async function berichten($: E$): Promise<void> {
   const jetzt = new Date().toISOString()
   await dbSetzen($, 'projekt', `stand-${schluessel}`, {
     // Jeder Thread mit Link, auch wenn er die Mod (noch) nicht hat.
-    threads: threads.map(x => ({ ...x, link: cfg.threadLink ? cfg.threadLink.replace('{thread}', x.id) : null })),
+    threads: threads.map(x => ({ ...x, link: threadLinkFuer(x.id, cfg.threadLink) })),
     prs,
     limit5: nutzung.limit5 ?? null,
     limit5Ende: nutzung.limit5Ende ?? null,

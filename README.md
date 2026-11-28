@@ -23,7 +23,16 @@ Die Projects-Oberfläche zeichnet keine Mod-Panels. Dort erscheinen die Infos de
 /plugin install thread-cockpit@claude-cockpit
 ```
 
-Danach einmal im Projekt die Cockpit-Seite einrichten: den Thread bitten, das Werkzeug `einrichten` aufzurufen. Es nennt die Datei `cockpit/index.html`, die als Artifact mit Datenbank veröffentlicht wird, und speichert deren Adresse in `einstellungen.json`.
+**Für alle neuen Cloud-Sitzungen automatisch** (Projects-Threads und Koordinator): diese zwei Zeilen ans Ende des Setup-Skripts der Cloud-Umgebung des Projekts. Jede neu gebaute Sitzung holt dabei die jeweils neueste Version; laufende Sitzungen behalten ihre Version, bis sie neu starten.
+
+```
+claude plugin marketplace add BeZag84/claude-cockpit || true
+claude plugin install thread-cockpit@claude-cockpit || true
+```
+
+Ab 0.4.1 findet die Mod die Cockpit-Seite selbst (die Seite „Thread-Cockpit“ in deiner Artifact-Liste, angeheftete zuerst) und bildet Thread-Links aus der Thread-Kennung. Ein neues Projekt braucht also keine Einrichtung mehr.
+
+Sonst einmal im Projekt die Cockpit-Seite einrichten: den Thread bitten, das Werkzeug `einrichten` aufzurufen. Es nennt die Datei `cockpit/index.html`, die als Artifact mit Datenbank veröffentlicht wird, und speichert deren Adresse in `einstellungen.json`.
 
 ## Einstellungen
 
