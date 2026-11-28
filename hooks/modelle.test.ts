@@ -13,10 +13,13 @@ test('Obergrenze deckelt die Empfehlung', () => {
   expect(empfehlen('recherche', cfg, undefined)?.familie).toBe('sonnet')
 })
 
-test('Hohes 5-Stunden-Limit empfiehlt sparsamer', () => {
+test('Hohes 5-Stunden-Limit senkt nur Opus auf Sonnet, nie Sonnet auf Haiku', () => {
   const v = empfehlen('recherche', STANDARD, 90)
   expect(v?.familie).toBe('sonnet')
-  expect(v?.effort).toBe('medium')
+  expect(v?.effort).toBe('high')
+  const u = empfehlen('umsetzung', STANDARD, 91)
+  expect(u?.familie).toBe('sonnet')
+  expect(u?.effort).toBe('medium')
 })
 
 test('Abweichung und Obergrenze', () => {
