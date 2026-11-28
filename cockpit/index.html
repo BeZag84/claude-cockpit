@@ -78,6 +78,15 @@ a{color:var(--accent);text-underline-offset:2px}
 @media (prefers-reduced-motion:reduce){.tog .sw,.tog .sw::after{transition:none}}
 code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-radius:4px}
 .stale{opacity:.5}
+.wrap{max-width:1100px}
+.tbl table{min-width:900px;table-layout:fixed}
+.tbl .bar{width:44px;margin-right:4px}
+.tbl th:nth-child(1){width:17%}.tbl th:nth-child(2){width:28%}.tbl th:nth-child(3){width:12%}.tbl th:nth-child(4){width:12%}.tbl th:nth-child(5){width:17%}.tbl th:nth-child(6){width:14%}
+.tbl td{overflow-wrap:anywhere}
+.tbl td .issue-list a,.tbl td .issue-list span.ms{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbl td .issue-list{gap:3px}
+.nw{white-space:nowrap;overflow-wrap:normal}
+.tname{font-weight:600}
 .empty{color:var(--muted);font-size:.9rem;padding:14px}
 .row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .muted{color:var(--muted)}
@@ -175,7 +184,7 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     kpi(`${wartend.length} warten`, 'auf deine Antwort')
 
     $('abweichung').hidden = abw.length === 0 && !autoProjekt
-    $('abweichung-text').replaceChildren(el('b', { text: abw.length === 1 ? '1 Thread' : `${abw.length} Threads` }), ' arbeiten mit einem anderen Modell oder Effort als empfohlen.')
+    $('abweichung-text').replaceChildren(el('b', { text: abw.length === 1 ? '1 Thread' : `${abw.length} Threads` }), (abw.length === 1 ? ' arbeitet' : ' arbeiten') + ' mit einem anderen Modell oder Effort als empfohlen.')
     $('alle').disabled = abw.length === 0
     $('auto-projekt').checked = autoProjekt
 
@@ -195,8 +204,9 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     for (const t of [...threads].sort((a, b) => String(a.titel).localeCompare(String(b.titel), 'de'))) {
       const alt = jetzt - Date.parse(t.aktualisiert ?? 0) > 2 * 3600 * 1000
       const link = sicherUrl(t.link)
-      const name = link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })
-      const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(issueLink))
+      const titel = /^cmsg_/.test(t.titel ?? '') ? ((stand?.threads ?? []).find(x => x.id === t.id)?.titel || 'Unbenannter Thread') : t.titel
+      const name = link ? el('a', { class: 'tname', href: link, target: '_blank', rel: 'noopener', text: titel }) : el('span', { class: 'tname', text: titel })
+      const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { class: 'ms muted', text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(i => { const a = issueLink(i); a.title = a.textContent; return a }))
       const offen = (t.issues ?? []).filter(i => i.stand === 'offen').length
       if (offen) iss.append(el('span', { class: 'muted', text: `noch ${offen} offen` }))
       const emp = el('div', { class: 'row-actions' })
@@ -209,8 +219,8 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
       tb.append(el('tr', { class: alt ? 'stale' : '' },
         el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
         el('td', {}, iss),
-        el('td', { text: `${t.modellName ?? '?'} · ${t.effortName ?? '?'}` }),
-        el('td', {}, t.kontext != null ? bar(t.kontext) : null, t.kontext != null ? ` ${t.kontext} %` : '–'),
+        el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
+        el('td', {}, t.kontext != null ? el('div', { class: 'nw' }, bar(t.kontext), ` ${t.kontext} %`) : '–'),
         el('td', {}, emp),
         el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }))))
     }
