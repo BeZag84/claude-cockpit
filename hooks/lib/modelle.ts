@@ -244,6 +244,7 @@ export function limitPrognose(
   if (proben.length < 2) return undefined
   const a = proben[0]
   const b = proben[proben.length - 1]
+  if (!a || !b) return undefined
   const dt = b.t - a.t
   const dp = b.p - a.p
   if (dt <= 0 || dp <= 0 || b.p >= 100) return undefined
