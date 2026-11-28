@@ -17,6 +17,7 @@ import {
   statuszeile,
   ueberGrenze,
   weichtAb,
+  wirksameArt,
   type Aufgabenart,
   type Effort,
   type Einstellungen,
@@ -177,7 +178,7 @@ async function aktuellesModell($: E$): Promise<string | undefined> {
 
 async function vorschlag($: E$): Promise<Vorschlag | undefined> {
   const a = await read($, arbeitAtom)
-  return empfehlen(a.art, cfg, nutzung.limit5)
+  return empfehlen(wirksameArt(a.art, a.issues), cfg, nutzung.limit5)
 }
 
 async function automatikAn($: E$): Promise<boolean> {
@@ -194,7 +195,7 @@ async function lage($: E$): Promise<Lage> {
     modell: await aktuellesModell($),
     effort: schritt.effort ?? standardEffort(await aktuellesModell($)),
     kontextProzent: nutzung.kontext,
-    empfehlung: empfehlen(a.art, cfg, nutzung.limit5),
+    empfehlung: empfehlen(wirksameArt(a.art, a.issues), cfg, nutzung.limit5),
     automatik: t.automatik ?? cfg.automatik,
     umgestellt: t.umgestellt,
   }
@@ -572,6 +573,9 @@ export const register: Register = on => {
     for (const i of x.issues ?? []) {
       const r = i.repo ?? repo
       issues.push({ nummer: i.nummer, stand: i.stand, repo: r, titel: r ? await issueTitel($, r, i.nummer) : undefined })
+    }
+    if (art !== undefined && art !== vorher.art) {
+      await update($, threadAtom, t => ({ ...t, karteId: undefined }))
     }
     await update($, arbeitAtom, a => ({
       art: art ?? a.art,
