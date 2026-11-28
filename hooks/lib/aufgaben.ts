@@ -208,3 +208,11 @@ export function cockpitAusListe(text: string): string | undefined {
   }
   return (treffer.find(t => t.angeheftet) ?? treffer[0])?.url
 }
+
+/**
+ * Zustand, den ein Thread am Ende seiner Runde selbst meldet. Ohne besonderes Ereignis wartet er
+ * auf die nächste Nachricht: „review_ready“ (bereit zur Prüfung), wie Projects es nach einer Antwort zeigt.
+ */
+export function eigenerZustandNachRunde(ende: 'done' | 'blocked' | 'working' | undefined): 'done' | 'blocked' | 'review_ready' {
+  return ende === 'done' ? 'done' : ende === 'blocked' ? 'blocked' : 'review_ready'
+}

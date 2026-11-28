@@ -7,6 +7,7 @@ import {
   LEERE_TASKS,
   ausVerlauf,
   checklisteLesen,
+  eigenerZustandNachRunde,
   cockpitAusListe,
   threadLinkFuer,
   ereignisseLesen,
@@ -84,6 +85,8 @@ let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: 
 const titelCache = new Map<string, string>()
 let letzterAbgleich = 0
 let cockpitGesucht = false
+/** Wie diese Runde endet: erledigt (Thread aufgelöst), wartet (Entscheidungskarte) oder offen. */
+let rundenEnde: 'done' | 'blocked' | 'working' | undefined
 let modVersion: string | undefined
 
 // ---------------------------------------------------------------- Hilfen
@@ -357,9 +360,12 @@ async function cockpitWuenscheAnwenden($: E$): Promise<void> {
 }
 
 /** Schreibt die Zeile dieses Threads und den Projektstand ins Cockpit und als Datei. */
-async function berichten($: E$): Promise<void> {
+async function berichten($: E$, rundeVorbei = false): Promise<void> {
   const id = (await threadErmitteln($)) ?? 'sitzung'
-  const threads = await projektThreads($)
+  // list_threads sieht diesen Thread noch „working“, solange seine Runde läuft. Am Rundenende
+  // trägt er selbst ein, wie es weitergeht; sonst bliebe „arbeitet“ stehen, bis ein anderer Thread meldet.
+  const eigenerZustand = rundeVorbei ? eigenerZustandNachRunde(rundenEnde) : undefined
+  const threads = (await projektThreads($)).map(x => (x.id === id && eigenerZustand ? { ...x, zustand: eigenerZustand } : x))
   threadTitel = threads.find(t => t.id === id)?.titel || threadTitel
   const l = await lage($)
   const a = await read($, arbeitAtom)
@@ -387,6 +393,7 @@ async function berichten($: E$): Promise<void> {
     kontext: nutzung.kontext ?? null,
     kosten: nutzung.kosten ?? null,
     automatik: t.automatik,
+    zustand: eigenerZustand ?? null,
     aufgaben: aufgabenZeile((await read($, aufgabenAtom)).liste, 'selbst'),
     aktualisiert: new Date().toISOString(),
   }
@@ -649,6 +656,7 @@ export const register: Register = on => {
       await nutzungLesen($)
       await cockpitWuenscheAnwenden($).catch(() => undefined)
       await eigeneAufgabenNachladen($).catch(() => undefined)
+      rundenEnde = undefined
     }
     return next(e)
   })
@@ -686,7 +694,7 @@ export const register: Register = on => {
       if ((nutzung.kontext ?? 0) >= cfg.kontextRot) kontextWarnungGezeigt = true
       await nutzungLesen($)
       $.ui.status(await statusZeileKurz($))
-      await berichten($).catch(() => undefined)
+      await berichten($, true).catch(() => undefined)
     }
     return r
   })
@@ -724,8 +732,25 @@ export const register: Register = on => {
       }),
     ) ?? {}
     const id = typeof karte.message_id === 'string' ? karte.message_id : undefined
+    if (id && rundenEnde !== 'done') rundenEnde = 'blocked'
     await update($, threadAtom, x => ({ ...x, karteId: id, angeboten: [...x.angeboten, schluessel].slice(-50) }))
     return ergebnis
+  }).catch(($, e, next) => next(e))
+
+  // Zustand am Rundenende: aufgelöst → erledigt, wieder geöffnet → offen, Entscheidungskarte → wartet.
+  on('tool.call', { tool: 'mcp__hearthbot__set_thread_resolved' }, async ($, e, next) => {
+    const r = await next(e)
+    const x = e as { resolved?: unknown; thread_id?: unknown }
+    if (!('deny' in r && r.deny !== undefined) && x.thread_id === undefined) {
+      rundenEnde = x.resolved === true ? 'done' : 'working'
+    }
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__hearthbot__request_decision' }, async ($, e, next) => {
+    const r = await next(e)
+    if (!('deny' in r && r.deny !== undefined) && rundenEnde !== 'done') rundenEnde = 'blocked'
+    return r
   }).catch(($, e, next) => next(e))
 
   // Interne Aufgabenliste mitschreiben: Projects-Checkliste, TodoWrite, TaskCreate/TaskUpdate.
