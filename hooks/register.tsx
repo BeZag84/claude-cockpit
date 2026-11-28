@@ -1,0 +1,694 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Arbeit, ThreadZustand } from '../types'
+import {
+  AUFGABENARTEN,
+  MODELL_ID,
+  STANDARD,
+  effortName,
+  empfehlen,
+  familieName,
+  familieVon,
+  issueUrl,
+  istEffort,
+  modellName,
+  statuszeile,
+  ueberGrenze,
+  weichtAb,
+  type Aufgabenart,
+  type Effort,
+  type Einstellungen,
+  type Familie,
+  type Issue,
+  type Lage,
+  type Vorschlag,
+} from './lib/modelle'
+
+type E$ = EngineInterface
+
+const PLUGIN = 'thread-cockpit'
+const PANE = 'cockpit'
+const T = (name: string) => `mcp__${PLUGIN}__${name}`
+
+// Was ein Thread gerade bearbeitet; bleibt über ein Neuladen der Mod erhalten.
+const arbeitAtom = atom({ plugin: 'thread-cockpit', key: 'arbeit' } as const, { issues: [] } as Arbeit, {
+  shape: 'arbeit-1',
+})
+// Automatik, angebotene Karten, laufende Umstellung.
+const threadAtom = atom(
+  { plugin: 'thread-cockpit', key: 'thread' } as const,
+  { automatik: null, angeboten: [] } as ThreadZustand,
+  { shape: 'thread-1' },
+)
+
+// Flüchtige Werte dieser Sitzung (beginnen nach einem Neuladen neu).
+let cfg: Einstellungen = STANDARD
+let schritt: { modell?: string; effort?: Effort | number } = {}
+let threadId: string | undefined
+let threadTitel: string | undefined
+let hatHearthbot: boolean | undefined
+let letzterNutzerText = ''
+let kontextWarnungGezeigt = false
+let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; kosten?: number } = {}
+const titelCache = new Map<string, string>()
+
+// ---------------------------------------------------------------- Hilfen
+
+function basisPfad(projektOrdner: boolean, root: string): string {
+  return projektOrdner ? '/mnt/project-files/.claude-cockpit' : `${root}/.claude/cockpit`
+}
+
+async function basis($: E$): Promise<string> {
+  const projekt = await $.fs.exists('/mnt/project-files').catch(() => false)
+  return basisPfad(projekt, await $.session.root())
+}
+
+async function ladeEinstellungen($: E$): Promise<Einstellungen> {
+  const pfad = `${await basis($)}/einstellungen.json`
+  try {
+    const roh = JSON.parse(String(await $.fs.read(pfad))) as Partial<Einstellungen>
+    cfg = { ...STANDARD, ...roh, regeln: { ...STANDARD.regeln, ...(roh.regeln ?? {}) } }
+  } catch {
+    cfg = STANDARD
+  }
+  return cfg
+}
+
+async function speichereEinstellungen($: E$, patch: Partial<Einstellungen>): Promise<void> {
+  const pfad = `${await basis($)}/einstellungen.json`
+  let roh: Record<string, unknown> = {}
+  try {
+    roh = JSON.parse(String(await $.fs.read(pfad))) as Record<string, unknown>
+  } catch {
+    roh = {}
+  }
+  await $.fs.write(pfad, JSON.stringify({ ...roh, ...patch }, null, 2) + '\n')
+  await ladeEinstellungen($)
+}
+
+/** Text eines MCP-Ergebnisses. */
+function mcpText(r: unknown): string {
+  const c = (r as { content?: { type: string; text?: string }[] } | undefined)?.content ?? []
+  return c.map(x => x.text ?? '').join('\n')
+}
+
+/** JSON aus einer weitergereichten Projects-Antwort (zwischen den Daten-Markierungen). */
+function relayJson(r: unknown): Record<string, unknown> | undefined {
+  const t = mcpText(r)
+  const start = t.indexOf('{', t.indexOf('untrusted="true">') + 1)
+  const ende = t.lastIndexOf('}')
+  if (start < 0 || ende < start) return undefined
+  // Nach der Kopfzeile beginnt das JSON in der ersten Zeile, die mit { anfängt.
+  const zeilen = t.slice(start, ende + 1)
+  const ab = zeilen.search(/\n\s*\{/)
+  const json = ab >= 0 && !zeilen.startsWith('{"') ? zeilen.slice(ab) : zeilen
+  try {
+    return JSON.parse(json.trim()) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+}
+
+async function hearthbot($: E$, tool: string, args: Record<string, unknown>): Promise<unknown> {
+  if (hatHearthbot === false) return undefined
+  try {
+    const r = await $.mcp.call('hearthbot', tool, args)
+    hatHearthbot = true
+    return r
+  } catch {
+    if (hatHearthbot === undefined) hatHearthbot = false
+    return undefined
+  }
+}
+
+async function threadErmitteln($: E$): Promise<string | undefined> {
+  if (threadId !== undefined) return threadId
+  const r = relayJson(await hearthbot($, 'read_thread', { limit: 1 }))
+  const id = typeof r?.thread_id === 'string' ? r.thread_id : undefined
+  if (id === undefined) return undefined
+  threadId = id
+  const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
+  const threads = (liste?.threads ?? []) as { id?: string; thread_id?: string; title?: string }[]
+  threadTitel = threads.find(t => (t.id ?? t.thread_id) === id)?.title
+  return threadId
+}
+
+async function issueTitel($: E$, repo: string, nummer: number): Promise<string | undefined> {
+  const key = `${repo}#${nummer}`
+  const da = titelCache.get(key)
+  if (da !== undefined) return da
+  const [owner, name] = repo.split('/')
+  if (!owner || !name) return undefined
+  try {
+    const r = await $.mcp.call('github', 'issue_read', {
+      method: 'get', owner, repo: name, issue_number: nummer,
+    })
+    const titel = (JSON.parse(mcpText(r)) as { title?: string }).title
+    if (titel) titelCache.set(key, titel)
+    return titel
+  } catch {
+    return undefined
+  }
+}
+
+async function nutzungLesen($: E$): Promise<void> {
+  try {
+    const u = await $.session.usage()
+    const fuenf = u.rateLimits?.find(l => l.kind === 'five_hour')
+    const sieben = u.rateLimits?.find(l => l.kind === 'seven_day')
+    nutzung = {
+      kontext: u.context?.percent ?? undefined,
+      limit5: fuenf?.percentUsed,
+      limit5Ende: fuenf?.resetsAt,
+      limit7: sieben?.percentUsed,
+      kosten: u.cost?.usd,
+    }
+  } catch {
+    // Ohne Nutzungsdaten fehlen nur Kontext und Limits in der Anzeige.
+  }
+}
+
+async function aktuellesModell($: E$): Promise<string | undefined> {
+  if (schritt.modell) return schritt.modell
+  return $.session.model().catch(() => undefined)
+}
+
+async function vorschlag($: E$): Promise<Vorschlag | undefined> {
+  const a = await read($, arbeitAtom)
+  return empfehlen(a.art, cfg, nutzung.limit5)
+}
+
+async function automatikAn($: E$): Promise<boolean> {
+  const t = await read($, threadAtom)
+  return t.automatik ?? cfg.automatik
+}
+
+async function lage($: E$): Promise<Lage> {
+  const a = await read($, arbeitAtom)
+  const t = await read($, threadAtom)
+  return {
+    meilenstein: a.meilenstein,
+    issues: a.issues,
+    modell: await aktuellesModell($),
+    effort: schritt.effort,
+    kontextProzent: nutzung.kontext,
+    empfehlung: empfehlen(a.art, cfg, nutzung.limit5),
+    automatik: t.automatik ?? cfg.automatik,
+    umgestellt: t.umgestellt,
+  }
+}
+
+/** Stellt Modell und Effort auf die Empfehlung um. */
+async function umstellen($: E$, v: Vorschlag): Promise<string> {
+  const modell = MODELL_ID[v.familie]
+  const text = `umgestellt auf ${familieName(v.familie)} · ${effortName(v.effort)}`
+  const m = await hearthbot($, 'switch_model', { model: modell })
+  const e = await hearthbot($, 'set_effort_level', { effort: v.effort })
+  const ueberProjects = m !== undefined && e !== undefined
+  await update($, threadAtom, t => ({
+    ...t,
+    umgestellt: text,
+    // Ohne Projects-Werkzeuge stellt die Mod jede Anfrage selbst um (turn.step).
+    ersatz: ueberProjects ? undefined : { familie: v.familie, effort: v.effort },
+  }))
+  schritt = { modell, effort: v.effort }
+  $.ui.toast(`Cockpit: ${text}`)
+  return text
+}
+
+// ---------------------------------------------------------------- Cockpit-Datenbank
+
+async function db($: E$, args: Record<string, unknown>): Promise<string | undefined> {
+  if (!cfg.cockpitUrl) return undefined
+  try {
+    const r = await $.tool.call({ tool: 'ArtifactData', url: cfg.cockpitUrl, ...args } as never)
+    if ('deny' in r && r.deny !== undefined) return undefined
+    return (r as { text?: string }).text
+  } catch {
+    return undefined
+  }
+}
+
+function version(text: string | undefined): number | undefined {
+  const m = /"version"\s*:\s*(\d+)/.exec(text ?? '')
+  return m ? Number(m[1]) : undefined
+}
+
+function dokument(text: string | undefined): Record<string, unknown> | undefined {
+  if (!text) return undefined
+  try {
+    const j = JSON.parse(text) as Record<string, unknown>
+    const d = (j.data ?? (j.document as Record<string, unknown> | undefined)?.data ?? j) as Record<string, unknown>
+    return d
+  } catch {
+    return undefined
+  }
+}
+
+async function dbSetzen($: E$, collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
+  const alt = await db($, { action: 'get', collection, doc_id: docId })
+  const v = version(alt)
+  await db($, { action: 'set', collection, doc_id: docId, data, ...(v ? { if_version: v } : {}) })
+}
+
+async function dbHolen($: E$, collection: string, docId: string): Promise<{ data?: Record<string, unknown>; v?: number }> {
+  const t = await db($, { action: 'get', collection, doc_id: docId })
+  if (!t || /not.?found|kein/i.test(t.slice(0, 200))) return {}
+  return { data: dokument(t), v: version(t) }
+}
+
+/** Liest Wünsche aus dem Cockpit (Übernehmen, Automatik) und setzt sie um. */
+async function cockpitWuenscheAnwenden($: E$): Promise<void> {
+  const id = await threadErmitteln($)
+  if (!id || !cfg.cockpitUrl) return
+  const projekt = await dbHolen($, 'projekt', 'einstellungen')
+  if (typeof projekt.data?.automatik === 'boolean' && projekt.data.automatik !== cfg.automatik) {
+    cfg = { ...cfg, automatik: projekt.data.automatik }
+  }
+  const anfrage = await dbHolen($, 'anfragen', id)
+  if (anfrage.data?.art === 'uebernehmen') {
+    const v = await vorschlag($)
+    if (v) await umstellen($, v)
+    await db($, { action: 'delete', collection: 'anfragen', doc_id: id, ...(anfrage.v ? { if_version: anfrage.v } : {}) })
+  }
+}
+
+/** Schreibt die Zeile dieses Threads und den Projektstand ins Cockpit und als Datei. */
+async function berichten($: E$): Promise<void> {
+  const id = (await threadErmitteln($)) ?? 'sitzung'
+  const l = await lage($)
+  const a = await read($, arbeitAtom)
+  const t = await read($, threadAtom)
+  const zeile = {
+    id,
+    titel: threadTitel ?? id,
+    link: cfg.threadLink ? cfg.threadLink.replace('{thread}', id) : null,
+    meilenstein: a.meilenstein ?? null,
+    aufgabenart: a.art ?? null,
+    issues: a.issues.map(i => ({ ...i, url: issueUrl(i) ?? null })),
+    modell: l.modell ?? null,
+    modellName: modellName(l.modell),
+    effort: l.effort ?? null,
+    effortName: effortName(l.effort),
+    empfehlung: l.empfehlung
+      ? { ...l.empfehlung, name: `${familieName(l.empfehlung.familie)} · ${effortName(l.empfehlung.effort)}` }
+      : null,
+    weichtAb: weichtAb(l.empfehlung, l.modell, l.effort),
+    kontext: nutzung.kontext ?? null,
+    kosten: nutzung.kosten ?? null,
+    automatik: t.automatik,
+    aktualisiert: new Date().toISOString(),
+  }
+  const ordner = await basis($)
+  await $.fs.write(`${ordner}/threads/${id}.json`, JSON.stringify(zeile, null, 2)).catch(() => undefined)
+  if (!cfg.cockpitUrl) return
+  await dbSetzen($, 'threads', id, zeile)
+
+  // Projektstand: Threads, die auf dich warten, offene PRs, Limits.
+  const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
+  const threads = ((liste?.threads ?? []) as { id?: string; thread_id?: string; title?: string; state?: string }[])
+    .map(x => ({ id: x.id ?? x.thread_id ?? '', titel: x.title ?? '', zustand: x.state ?? '' }))
+  const prs = ((relayJson(await hearthbot($, 'list_prs', {}))?.pull_requests ?? []) as {
+    repo?: string; number?: number; title?: string; state?: string; url?: string; session_id?: string
+  }[]).map(p => ({ repo: p.repo, nummer: p.number, titel: p.title, zustand: p.state, url: p.url }))
+  if (threads.length === 0 && prs.length === 0) return
+  await dbSetzen($, 'projekt', 'stand', {
+    threads,
+    prs,
+    limit5: nutzung.limit5 ?? null,
+    limit5Ende: nutzung.limit5Ende ?? null,
+    limit7: nutzung.limit7 ?? null,
+    aktualisiert: new Date().toISOString(),
+  })
+}
+
+// ---------------------------------------------------------------- Texte für das Modell
+
+const ANLEITUNG = `## Thread-Cockpit (Mod thread-cockpit)
+Diese Sitzung zeigt dem Nutzer Meilenstein, Issues, Modell, Effort und Kontext. Dafür gilt:
+- Rufe ${T('melden')} auf, sobald du eine Aufgabe beginnst, ein Issue fertig wird oder die Art der Arbeit wechselt (Recherche, Konzept, Umsetzung …). Gib Meilenstein, Repository (owner/name) und die Issue-Nummern mit Stand an. Titel und Links ergänzt die Mod.
+- Die Statuszeile unter deinen Antworten schreibt die Mod selbst. Schreibe sie nicht von Hand.
+- Antwortet der Nutzer auf eine Cockpit-Karte mit „Übernehmen“, rufe ${T('uebernehmen')} auf; mit „Immer automatisch folgen“ zuerst ${T('automatik')} mit an=true. Mit „So lassen“ tust du nichts. Bestätige kurz in einem Satz.
+- Modell oder Effort stellst du nie von dir aus um. Das tun nur der Nutzer, seine Karte oder die Automatik, die er eingeschaltet hat.`
+
+function kontextHinweis(p: number): string {
+  return `## Kontext fast voll (${p} %)
+Schreibe jetzt, bevor zusammengefasst wird, eine kurze Übergabe-Notiz in die Projekt-Erinnerung: Stand, offene Schritte, getroffene Entscheidungen, wichtige Links. Danach weiterarbeiten.`
+}
+
+// ---------------------------------------------------------------- Anzeige in Claude Code (Desktop/Terminal)
+
+async function statusZeileKurz($: E$): Promise<string> {
+  const l = await lage($)
+  const dran = l.issues.filter(i => i.stand === 'dran').map(i => `#${i.nummer}`).join(' ')
+  const teile = [`${modellName(l.modell)} · ${effortName(l.effort)}`]
+  if (l.kontextProzent !== undefined) teile.push(`Kontext ${l.kontextProzent} %`)
+  if (l.meilenstein || dran) teile.push([l.meilenstein, dran].filter(Boolean).join(' '))
+  if (l.empfehlung && weichtAb(l.empfehlung, l.modell, l.effort)) {
+    teile.push(`Tipp: ${familieName(l.empfehlung.familie)} ${effortName(l.empfehlung.effort)}`)
+  }
+  return teile.join(' │ ')
+}
+
+// ---------------------------------------------------------------- Hooks
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const r = await next(e)
+    await ladeEinstellungen($)
+    await $.tool.register({
+      name: 'melden',
+      isDeferred: false,
+      description:
+        'Meldet dem Thread-Cockpit, woran dieser Thread gerade arbeitet: Art der Aufgabe, Meilenstein, Repository und Issues mit Stand. Liefert die Statuszeile und die Modell-Empfehlung zurück.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          aufgabenart: { type: 'string', enum: [...AUFGABENARTEN] },
+          meilenstein: { type: 'string', description: 'Name des Meilensteins, z. B. „Sprint 28.11.“' },
+          repo: { type: 'string', description: 'GitHub-Repository als owner/name' },
+          issues: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                nummer: { type: 'integer' },
+                stand: { type: 'string', enum: ['dran', 'fertig', 'offen'] },
+                repo: { type: 'string', description: 'nur wenn anders als repo' },
+              },
+              required: ['nummer', 'stand'],
+            },
+          },
+        },
+        required: ['aufgabenart'],
+      },
+    })
+    await $.tool.register({
+      name: 'uebernehmen',
+      isDeferred: false,
+      description:
+        'Stellt Modell und Effort dieses Threads auf die Cockpit-Empfehlung um. Nur aufrufen, wenn der Nutzer auf der Cockpit-Karte „Übernehmen“ gewählt oder es mit eigenen Worten verlangt hat.',
+      inputSchema: { type: 'object', properties: {} },
+    })
+    await $.tool.register({
+      name: 'automatik',
+      isDeferred: false,
+      description:
+        'Schaltet die Automatik ein oder aus: der Thread folgt dann immer selbst der Modell-Empfehlung (Obergrenze bleibt). Nur auf ausdrücklichen Wunsch des Nutzers.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          an: { type: 'boolean' },
+          fuer: { type: 'string', enum: ['thread', 'projekt'], description: 'Standard: thread' },
+        },
+        required: ['an'],
+      },
+    })
+    await $.tool.register({
+      name: 'einrichten',
+      description:
+        'Richtet die Cockpit-Seite für dieses Projekt ein oder ändert Einstellungen (cockpitUrl, threadLink mit {thread}, repo, maxModell). Ohne Angaben gibt es die Anleitung zurück.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          cockpitUrl: { type: 'string' },
+          threadLink: { type: 'string' },
+          repo: { type: 'string' },
+          maxModell: { type: 'string', enum: ['haiku', 'sonnet', 'opus', 'fable'] },
+        },
+      },
+    })
+    await $.command.register({ name: 'cockpit', description: 'Thread-Cockpit öffnen: Modell, Kontext, Issues, Empfehlung' })
+    void $.ui.open({ id: PANE, title: 'Cockpit' })
+    return r
+  })
+
+  on('command.run', { command: 'cockpit' }, async $ => {
+    await nutzungLesen($)
+    await $.ui.open({ id: PANE, title: 'Cockpit' })
+    return { text: await statusZeileKurz($) }
+  })
+
+  // Nutzertext merken (Fable-Freigabe) und Antworten auf Cockpit-Karten selbst umsetzen.
+  on('prompt.submit', async ($, e, next) => {
+    letzterNutzerText = e.text
+    const t = await read($, threadAtom)
+    if (t.karteId && e.text.includes(t.karteId)) {
+      const auto = /Immer automatisch folgen/.test(e.text)
+      const ueber = /\bÜbernehmen\b/.test(e.text)
+      const lassen = /So lassen/.test(e.text)
+      if ([auto, ueber, lassen].filter(Boolean).length === 1) {
+        await update($, threadAtom, x => ({ ...x, karteId: undefined, automatik: auto ? true : x.automatik }))
+        const v = await vorschlag($)
+        if (v && (auto || ueber)) await umstellen($, v)
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      await ladeEinstellungen($)
+      await nutzungLesen($)
+      await cockpitWuenscheAnwenden($).catch(() => undefined)
+    }
+    return next(e)
+  })
+
+  // Laufendes Modell/Effort messen; ohne Projects-Werkzeuge hier umstellen.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) return yield* next(e)
+    const t = await read($, threadAtom)
+    let ersatz = t.ersatz
+    if (!ersatz && hatHearthbot === false && (t.automatik ?? cfg.automatik)) {
+      const v = await vorschlag($)
+      if (v && weichtAb(v, e.model, e.effort)) ersatz = { familie: v.familie, effort: v.effort }
+    }
+    if (ersatz && !ueberGrenze(MODELL_ID[ersatz.familie as Familie], cfg.maxModell)) {
+      const modell = MODELL_ID[ersatz.familie as Familie]
+      schritt = { modell, effort: ersatz.effort as Effort }
+      return yield* next({ ...e, model: modell, effort: ersatz.effort as Effort })
+    }
+    schritt = { modell: e.model, effort: e.effort }
+    return yield* next(e)
+  })
+
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    const extra = [{ id: `${PLUGIN}:anleitung`, text: ANLEITUNG, scope: 'session' as const }]
+    if ((nutzung.kontext ?? 0) >= cfg.kontextRot && !kontextWarnungGezeigt) {
+      extra.push({ id: `${PLUGIN}:kontext`, text: kontextHinweis(nutzung.kontext ?? 0), scope: 'session' as const })
+    }
+    return { sections: [...r.sections, ...extra] }
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId === undefined) {
+      if ((nutzung.kontext ?? 0) >= cfg.kontextRot) kontextWarnungGezeigt = true
+      await nutzungLesen($)
+      $.ui.status(await statusZeileKurz($))
+      await berichten($).catch(() => undefined)
+    }
+    return r
+  })
+
+  // A: Statuszeile an jede Thread-Antwort, danach bei Abweichung die Übernehmen-Karte.
+  on('tool.call', { tool: 'mcp__hearthbot__post_message' }, async ($, e, next) => {
+    await nutzungLesen($)
+    const l = await lage($)
+    const zeile = statuszeile(l, cfg)
+    const text = typeof e.text === 'string' ? e.text : ''
+    const ergebnis = await next({ ...e, text: `${text}\n\n---\n*${zeile}*` })
+    if (l.umgestellt) await update($, threadAtom, t => ({ ...t, umgestellt: undefined }))
+    const a = await read($, arbeitAtom)
+    const v = l.empfehlung
+    if (!v || !weichtAb(v, l.modell, l.effort)) return ergebnis
+    if (l.automatik) {
+      await umstellen($, v)
+      return ergebnis
+    }
+    const dran = a.issues.find(i => i.stand === 'dran')
+    const schluessel = `${a.art ?? ''}:${dran?.nummer ?? ''}:${v.familie}:${v.effort}`
+    const t = await read($, threadAtom)
+    if (t.angeboten.includes(schluessel)) return ergebnis
+    const name = `${familieName(v.familie)} · ${effortName(v.effort)}`
+    const karte = relayJson(
+      await hearthbot($, 'request_decision', {
+        question: `Empfehlung übernehmen: ${name}?`,
+        options: [
+          { label: 'Übernehmen', consequence: `Der Thread arbeitet ab der nächsten Runde mit ${name}.` },
+          { label: 'So lassen', consequence: `Bleibt bei ${modellName(l.modell)} · ${effortName(l.effort)}.` },
+          { label: 'Immer automatisch folgen', consequence: 'Übernimmt jetzt und folgt künftig selbst jeder Empfehlung.' },
+        ],
+        recommended: 0,
+        reason: v.grund.slice(0, 190),
+      }),
+    ) ?? {}
+    const id = typeof karte.message_id === 'string' ? karte.message_id : undefined
+    await update($, threadAtom, x => ({ ...x, karteId: id, angeboten: [...x.angeboten, schluessel].slice(-50) }))
+    return ergebnis
+  }).catch(($, e, next) => next(e))
+
+  // Wächter: kein Push direkt auf main/master.
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => {
+    const c = e.command
+    const push = /\bgit\b[^\n;&|]*\bpush\b/.test(c)
+    const zuMain = /\bpush\b[^\n;&|]*(\s|:|\/)(main|master)(\s|$|;|&|\|)/.test(c)
+    return push && zuMain
+      ? { deny: 'Cockpit-Regel: nie direkt auf main/master pushen. Arbeite auf einem Branch und öffne einen Pull Request.' }
+      : next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Wächter: Modell-Obergrenze, Fable nur nach Rückfrage.
+  on('tool.call', { tool: 'mcp__hearthbot__switch_model' }, ($, e, next) => {
+    const modell = String((e as { model?: unknown }).model ?? '')
+    const fable = familieVon(modell) === 'fable'
+    const erlaubt = /fable/i.test(letzterNutzerText)
+    if (ueberGrenze(modell, cfg.maxModell) && !(fable && erlaubt)) {
+      return {
+        deny: `Cockpit-Regel: ${modellName(modell)} liegt über der Obergrenze ${familieName(cfg.maxModell)}${fable ? '. Fable nur, nachdem der Nutzer es ausdrücklich bestätigt hat' : ''}.`,
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => (next.called ? next(e) : { deny: 'Cockpit-Regel konnte nicht geprüft werden.' }))
+
+  // Werkzeuge für das Modell.
+  on('tool.call', { tool: 'mcp__thread-cockpit__melden' }, async ($, e) => {
+    const x = e as unknown as {
+      aufgabenart?: string; meilenstein?: string; repo?: string
+      issues?: { nummer: number; stand: Issue['stand']; repo?: string }[]
+    }
+    const art = (AUFGABENARTEN as readonly string[]).includes(x.aufgabenart ?? '') ? (x.aufgabenart as Aufgabenart) : undefined
+    const repo = x.repo ?? cfg.repo
+    const issues: Issue[] = []
+    for (const i of x.issues ?? []) {
+      const r = i.repo ?? repo
+      issues.push({ nummer: i.nummer, stand: i.stand, repo: r, titel: r ? await issueTitel($, r, i.nummer) : undefined })
+    }
+    await update($, arbeitAtom, a => ({
+      art: art ?? a.art,
+      meilenstein: x.meilenstein ?? a.meilenstein,
+      repo: repo ?? a.repo,
+      issues: x.issues ? issues : a.issues,
+    }))
+    await nutzungLesen($)
+    const l = await lage($)
+    let hinweis = ''
+    if (l.empfehlung && weichtAb(l.empfehlung, l.modell, l.effort)) {
+      hinweis = l.automatik
+        ? `\nAutomatik an: ${await umstellen($, l.empfehlung)}.`
+        : `\nEmpfehlung weicht ab: ${familieName(l.empfehlung.familie)} · ${effortName(l.empfehlung.effort)} (${l.empfehlung.grund}). Die Mod bietet dem Nutzer nach deiner nächsten Antwort eine Karte an.`
+    }
+    const text = `Gemeldet. Statuszeile: ${statuszeile(await lage($), cfg)}${hinweis}`
+    return { result: text, text }
+  })
+
+  on('tool.call', { tool: 'mcp__thread-cockpit__uebernehmen' }, async $ => {
+    await nutzungLesen($)
+    const v = await vorschlag($)
+    const text = v ? `Erledigt: ${await umstellen($, v)}.` : 'Keine Empfehlung vorhanden: erst melden aufrufen.'
+    return { result: text, text }
+  })
+
+  on('tool.call', { tool: 'mcp__thread-cockpit__automatik' }, async ($, e) => {
+    const x = e as unknown as { an?: boolean; fuer?: string }
+    const an = x.an === true
+    if (x.fuer === 'projekt') {
+      await speichereEinstellungen($, { automatik: an })
+      if (cfg.cockpitUrl) await dbSetzen($, 'projekt', 'einstellungen', { automatik: an })
+    } else {
+      await update($, threadAtom, t => ({ ...t, automatik: an }))
+    }
+    let text = `Automatik ${an ? 'an' : 'aus'} (${x.fuer === 'projekt' ? 'ganzes Projekt' : 'dieser Thread'}).`
+    const v = await vorschlag($)
+    if (an && v && weichtAb(v, await aktuellesModell($), schritt.effort)) text += ` ${await umstellen($, v)}.`
+    return { result: text, text }
+  })
+
+  on('tool.call', { tool: 'mcp__thread-cockpit__einrichten' }, async ($, e) => {
+    const x = e as unknown as Partial<Pick<Einstellungen, 'cockpitUrl' | 'threadLink' | 'repo' | 'maxModell'>>
+    const patch: Partial<Einstellungen> = {}
+    if (x.cockpitUrl) patch.cockpitUrl = x.cockpitUrl
+    if (x.threadLink) patch.threadLink = x.threadLink
+    if (x.repo) patch.repo = x.repo
+    if (x.maxModell) patch.maxModell = x.maxModell
+    if (Object.keys(patch).length > 0) {
+      await speichereEinstellungen($, patch)
+      await berichten($).catch(() => undefined)
+      const text = `Gespeichert in ${await basis($)}/einstellungen.json: ${JSON.stringify(patch)}`
+      return { result: text, text }
+    }
+    const text = `Cockpit-Seite einrichten:
+1. Veröffentliche die Datei ${$.plugin.root}/cockpit/index.html mit dem Artifact-Werkzeug als neue Seite, capabilities {"db":{},"user":{}}.
+2. Rufe ${T('einrichten')} mit cockpitUrl (die Adresse der Seite) und threadLink auf. threadLink ist die Adresse eines Threads mit {thread} als Platzhalter, z. B. https://claude.ai/code/project/<Projekt-ID>?thread={thread}.
+Aktuelle Einstellungen: ${JSON.stringify({ ...cfg, regeln: undefined })}`
+    return { result: text, text }
+  })
+
+  // C: Panel in Claude Code Desktop und Terminal.
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text, Button, Link } = $.ui.resolve(e)
+    const l = await lage($)
+    const a = await read($, arbeitAtom)
+    const abw = weichtAb(l.empfehlung, l.modell, l.effort)
+    const k = l.kontextProzent
+    const kFarbe = k === undefined ? undefined : k >= cfg.kontextRot ? 'red' : k >= cfg.kontextGelb ? 'yellow' : 'green'
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column">
+          <Text bold>Diese Sitzung</Text>
+          <Text>{modellName(l.modell)} · Effort {effortName(l.effort)}</Text>
+          {k !== undefined && <Text color={kFarbe}>Kontext {k} %</Text>}
+          {nutzung.limit5 !== undefined && (
+            <Text dimColor>Limit 5 Std. {nutzung.limit5} % · 7 Tage {nutzung.limit7 ?? '?'} %</Text>
+          )}
+        </Box>
+        <Box flexDirection="column">
+          <Text bold>Arbeit</Text>
+          {a.meilenstein && <Text>Meilenstein {a.meilenstein}</Text>}
+          {a.issues.length === 0 && <Text dimColor>Noch nichts gemeldet.</Text>}
+          {a.issues.map(i => {
+            const url = issueUrl(i)
+            const label = `${i.stand === 'fertig' ? '✓ ' : ''}#${i.nummer} ${i.titel ?? ''}`
+            return url ? <Link href={url}>{label}</Link> : <Text>{label}</Text>
+          })}
+        </Box>
+        <Box flexDirection="column">
+          <Text bold>Empfehlung</Text>
+          {!l.empfehlung && <Text dimColor>Keine (Aufgabenart unbekannt)</Text>}
+          {l.empfehlung && (
+            <Text color={abw ? 'yellow' : undefined}>
+              {familieName(l.empfehlung.familie)} · {effortName(l.empfehlung.effort)}
+            </Text>
+          )}
+          {l.empfehlung && <Text dimColor>{l.empfehlung.grund}</Text>}
+          {abw && l.empfehlung && (
+            <Button
+              key="uebernehmen"
+              onPress={async () => {
+                const v = await vorschlag($)
+                if (v) await umstellen($, v)
+              }}
+            >
+              Übernehmen
+            </Button>
+          )}
+          <Button
+            key="automatik"
+            onPress={async () => {
+              await update($, threadAtom, t => ({ ...t, automatik: !(t.automatik ?? cfg.automatik) }))
+            }}
+          >
+            {`Automatik: ${l.automatik ? 'an' : 'aus'}`}
+          </Button>
+        </Box>
+      </Box>
+    )
+  })
+}
+
+// Für Tests: reine Bausteine dieser Datei.
+export const _intern = { basisPfad, istEffort }
+export type { Familie }

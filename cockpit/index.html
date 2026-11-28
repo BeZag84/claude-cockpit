@@ -1,0 +1,263 @@
+<title>Thread-Cockpit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
+<style>
+/* Layout: eine ruhige Lesespalte, Entwürfe als "Bildschirmausschnitte" mit Geräterahmen dazwischen */
+:root{
+  --bg:#f5f6f4; --surface:#ffffff; --ink:#1b2320; --muted:#5d6a64; --line:#dde2de;
+  --accent:#2f6f5e; --accent-soft:#e3efe9; --warn:#b26a00; --warn-soft:#fbefd9; --bad:#b3362d; --bad-soft:#f8e1de; --ok:#2e7d4f;
+  --chip:#eef1ef;
+  --f-display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body:"IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121715; --surface:#1a201e; --ink:#e6ece9; --muted:#9aa8a1; --line:#2c3532;
+  --accent:#6fc2a7; --accent-soft:#1f322c; --warn:#e3a23c; --warn-soft:#33281a; --bad:#ec7d73; --bad-soft:#3a2220; --ok:#6cc58f; --chip:#242c29; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121715; --surface:#1a201e; --ink:#e6ece9; --muted:#9aa8a1; --line:#2c3532;
+  --accent:#6fc2a7; --accent-soft:#1f322c; --warn:#e3a23c; --warn-soft:#33281a; --bad:#ec7d73; --bad-soft:#3a2220; --ok:#6cc58f; --chip:#242c29; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+.wrap{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:2.1rem} h2{font-size:1.45rem} h3{font-size:1.05rem}
+p{margin:0;max-width:68ch}
+.eyebrow{font:500 .72rem var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:14px}
+.lead{color:var(--muted);font-size:1.02rem}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 .74rem var(--f-mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);background:var(--chip)}
+tr:last-child td{border-bottom:none}
+.pill{display:inline-block;font:500 .74rem var(--f-mono);padding:2px 8px;border-radius:99px;white-space:nowrap}
+.p-ok{background:var(--accent-soft);color:var(--ok)} .p-warn{background:var(--warn-soft);color:var(--warn)} .p-bad{background:var(--bad-soft);color:var(--bad)}
+.tag{font:500 .7rem var(--f-mono);color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:1px 6px}
+.frame{border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
+.frame-bar{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--chip);font:500 .75rem var(--f-mono);color:var(--muted)}
+.frame-body{padding:18px}
+.msg{display:flex;gap:12px}
+.ava{flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--surface);display:grid;place-items:center;font:600 .8rem var(--f-display)}
+.msg-text{display:flex;flex-direction:column;gap:10px;min-width:0}
+.footer-line{font:400 .78rem/1.5 var(--f-mono);color:var(--muted);border-top:1px solid var(--line);padding-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.footer-line b{color:var(--ink);font-weight:500}
+.footer-line .hint{color:var(--warn)}
+.bar{display:inline-block;width:64px;height:7px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar.w i{background:var(--warn)} .bar.b i{background:var(--bad)}
+.kpis{display:flex;flex-wrap:wrap;gap:10px}
+.kpi{flex:1 1 150px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);min-width:0}
+.kpi .v{font:600 1.25rem var(--f-display)} .kpi .l{font-size:.78rem;color:var(--muted)}
+.split{display:grid;grid-template-columns:1fr 260px;min-height:260px}
+.split > *{min-width:0}
+.chatcol{padding:18px;border-right:1px solid var(--line);color:var(--muted);font-size:.88rem;display:flex;flex-direction:column;gap:10px}
+.pane{padding:14px;font:400 .8rem/1.55 var(--f-mono);display:flex;flex-direction:column;gap:10px}
+.pane h4{margin:0;font:600 .72rem var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.statusline{font:400 .78rem var(--f-mono);padding:7px 14px;border-top:1px solid var(--line);background:var(--chip);color:var(--muted);overflow-x:auto;white-space:nowrap}
+@media (max-width:640px){.split{grid-template-columns:1fr}.chatcol{border-right:none;border-bottom:1px solid var(--line)}}
+ol,ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px;max-width:70ch}
+.note{background:var(--accent-soft);border-radius:10px;padding:12px 14px;font-size:.92rem}
+.note.warn{background:var(--warn-soft)}
+a{color:var(--accent);text-underline-offset:2px}
+.btn{font:600 .8rem var(--f-body);border:1px solid var(--accent);background:var(--accent);color:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.sm{padding:3px 9px;font-size:.74rem}
+.btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:var(--warn-soft)}
+.card p{flex:1 1 260px;font-size:.9rem}
+.issue-list{display:flex;flex-direction:column;gap:2px}
+.new{font:600 .68rem var(--f-mono);color:var(--warn);letter-spacing:.06em;text-transform:uppercase}
+.tog{display:inline-flex;align-items:center;gap:8px;font:500 .82rem var(--f-body);cursor:pointer;white-space:nowrap}
+.tog input{position:absolute;opacity:0;width:1px;height:1px}
+.tog .sw{width:34px;height:20px;border-radius:99px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.tog .sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--surface);transition:transform .15s}
+.tog input:checked + .sw{background:var(--accent)}
+.tog input:checked + .sw::after{transform:translateX(14px)}
+.tog input:focus-visible + .sw{outline:2px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.tog .sw,.tog .sw::after{transition:none}}
+code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-radius:4px}
+.stale{opacity:.5}
+.empty{color:var(--muted);font-size:.9rem;padding:14px}
+.row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.muted{color:var(--muted)}
+.list{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.list li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:1fr}}
+.box{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.box h3{font-size:.95rem}
+</style>
+<div class="wrap" style="gap:28px">
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <span class="eyebrow" id="aktualisiert">Cockpit · lädt …</span>
+    <h1>Thread-Cockpit</h1>
+    <p class="lead">Woran jeder Thread arbeitet, mit welchem Modell, wie voll sein Kontext ist und was er stattdessen nehmen sollte. Jeder Thread trägt sich nach jeder Runde selbst ein.</p>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card" id="abweichung" hidden>
+    <p id="abweichung-text"></p>
+    <button class="btn" type="button" id="alle">Alle Empfehlungen übernehmen</button>
+    <label class="tog"><input type="checkbox" id="auto-projekt"><span class="sw" aria-hidden="true"></span>Automatik für alle Threads</label>
+  </div>
+
+  <section>
+    <h2>Threads</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Thread</th><th>Meilenstein · Issues</th><th>Modell · Effort</th><th>Kontext</th><th>Empfehlung</th><th>Zustand</th></tr></thead>
+      <tbody id="zeilen"><tr><td colspan="6" class="empty">Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.</td></tr></tbody>
+    </table></div>
+    <p class="muted" style="font-size:.85rem">„Übernehmen“ gibt dem Thread Bescheid. Er stellt sich am Anfang seiner nächsten Runde um. Zeilen ohne Meldung seit zwei Stunden sind blass.</p>
+  </section>
+
+  <div class="grid2">
+    <div class="box"><h3>Wartet auf dich</h3><ul class="list" id="warten"><li class="muted">Nichts offen.</li></ul></div>
+    <div class="box"><h3>Pull Requests</h3><ul class="list" id="prs"><li class="muted">Keine Angaben.</li></ul></div>
+  </div>
+
+  <div class="box"><h3>Verbrauch je Thread (geschätzt)</h3><ul class="list" id="kosten"><li class="muted">Keine Angaben.</li></ul></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v
+      else if (k === 'text') n.textContent = v
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+      else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v)
+    }
+    for (const c of kids) if (c !== null && c !== undefined) n.append(c)
+    return n
+  }
+  const sicherUrl = u => typeof u === 'string' && u.startsWith('https://') ? u : null
+  const zeit = iso => { try { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+  const ZUSTAND = { working: ['arbeitet', 'p-ok'], blocked: ['wartet auf dich', 'p-warn'], review_ready: ['bereit zur Prüfung', 'p-warn'], done: ['fertig', 'p-ok'], failed: ['fehlgeschlagen', 'p-bad'], stopped: ['gestoppt', 'p-bad'] }
+
+  let threads = [], stand = null, anfragen = new Set(), autoProjekt = false, db = null
+
+  function issueLink(i) {
+    const text = `${i.stand === 'fertig' ? '✓ ' : ''}#${i.nummer}${i.titel ? ' ' + i.titel : ''}`
+    const url = sicherUrl(i.url)
+    return url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text })
+  }
+
+  function bar(p) {
+    const b = el('span', { class: 'bar' + (p >= 85 ? ' b' : p >= 70 ? ' w' : '') })
+    const i = el('i'); i.style.width = Math.min(100, Math.max(0, p)) + '%'; b.append(i); return b
+  }
+
+  async function anfragen_senden(ids) {
+    if (!db) return
+    for (const id of ids) {
+      try { await db.collection('anfragen').doc(id).set({ art: 'uebernehmen', zeit: new Date().toISOString() }) } catch (e) { console.warn(e) }
+    }
+  }
+
+  function render() {
+    const jetzt = Date.now()
+    const zustandVon = id => (stand?.threads ?? []).find(t => t.id === id)?.zustand
+    const abw = threads.filter(t => t.weichtAb && !anfragen.has(t.id))
+    const issues = threads.flatMap(t => t.issues ?? [])
+    const fertig = issues.filter(i => i.stand === 'fertig').length
+    const wartend = (stand?.threads ?? []).filter(t => t.zustand === 'blocked')
+    const aktiv = (stand?.threads ?? []).filter(t => t.zustand === 'working').length || threads.length
+
+    const kpis = $('kpis'); kpis.replaceChildren()
+    const kpi = (v, l) => kpis.append(el('div', { class: 'kpi' }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l })))
+    kpi(`${aktiv} aktiv`, 'Threads')
+    kpi(issues.length ? `${fertig} / ${issues.length}` : '–', 'Issues erledigt (gemeldet)')
+    kpi(stand?.limit5 != null ? `${stand.limit5} %` : '–', stand?.limit5Ende ? `5-Stunden-Limit, frei ab ${zeit(stand.limit5Ende)}` : '5-Stunden-Limit')
+    kpi(`${wartend.length} warten`, 'auf deine Antwort')
+
+    $('abweichung').hidden = abw.length === 0 && !autoProjekt
+    $('abweichung-text').replaceChildren(el('b', { text: abw.length === 1 ? '1 Thread' : `${abw.length} Threads` }), ' arbeiten mit einem anderen Modell oder Effort als empfohlen.')
+    $('alle').disabled = abw.length === 0
+    $('auto-projekt').checked = autoProjekt
+
+    const tb = $('zeilen'); tb.replaceChildren()
+    if (threads.length === 0) tb.append(el('tr', {}, el('td', { colspan: '6', class: 'empty', text: 'Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.' })))
+    for (const t of [...threads].sort((a, b) => String(a.titel).localeCompare(String(b.titel), 'de'))) {
+      const alt = jetzt - Date.parse(t.aktualisiert ?? 0) > 2 * 3600 * 1000
+      const link = sicherUrl(t.link)
+      const name = link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })
+      const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(issueLink))
+      const offen = (t.issues ?? []).filter(i => i.stand === 'offen').length
+      if (offen) iss.append(el('span', { class: 'muted', text: `noch ${offen} offen` }))
+      const emp = el('div', { class: 'row-actions' })
+      if (!t.empfehlung) emp.append(el('span', { class: 'muted', text: '–' }))
+      else if (!t.weichtAb) emp.append(el('span', { text: 'passt' }))
+      else if (anfragen.has(t.id)) emp.append(el('span', { text: t.empfehlung.name }), el('span', { class: 'pill p-warn', text: 'wird umgestellt' }))
+      else emp.append(el('span', { text: t.empfehlung.name }), el('button', { class: 'btn sm', type: 'button', text: 'Übernehmen', onclick: () => anfragen_senden([t.id]) }))
+      if (t.kontext != null && t.kontext >= 85) emp.append(el('span', { class: 'pill p-bad', text: 'Übergabe schreiben' }))
+      const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
+      tb.append(el('tr', { class: alt ? 'stale' : '' },
+        el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
+        el('td', {}, iss),
+        el('td', { text: `${t.modellName ?? '?'} · ${t.effortName ?? '?'}` }),
+        el('td', {}, t.kontext != null ? bar(t.kontext) : null, t.kontext != null ? ` ${t.kontext} %` : '–'),
+        el('td', {}, emp),
+        el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }))))
+    }
+
+    const w = $('warten'); w.replaceChildren()
+    if (wartend.length === 0) w.append(el('li', { class: 'muted', text: 'Nichts offen.' }))
+    for (const t of wartend) {
+      const zeile = threads.find(x => x.id === t.id)
+      const link = sicherUrl(zeile?.link)
+      w.append(el('li', {}, link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })))
+    }
+
+    const p = $('prs'); p.replaceChildren()
+    const prs = stand?.prs ?? []
+    const offen = prs.filter(x => x.zustand === 'open' || x.zustand === 'draft')
+    if (prs.length === 0) p.append(el('li', { class: 'muted', text: 'Keine Angaben.' }))
+    else if (offen.length === 0) p.append(el('li', {}, el('span', { class: 'pill p-ok', text: 'alles gemergt' }), el('span', { text: 'Deploy möglich' })))
+    for (const x of offen) {
+      const url = sicherUrl(x.url)
+      const text = `#${x.nummer} ${x.titel ?? ''}`
+      p.append(el('li', {}, el('span', { class: 'pill p-warn', text: x.zustand === 'draft' ? 'Entwurf' : 'offen' }), url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text })))
+    }
+
+    const k = $('kosten'); k.replaceChildren()
+    const mitKosten = threads.filter(t => typeof t.kosten === 'number').sort((a, b) => b.kosten - a.kosten)
+    if (mitKosten.length === 0) k.append(el('li', { class: 'muted', text: 'Keine Angaben.' }))
+    for (const t of mitKosten) k.append(el('li', {}, el('span', { text: t.titel }), el('span', { class: 'muted', text: `${t.kosten.toFixed(2).replace('.', ',')} $ · ${t.aufgabenart ?? 'ohne Art'}` })))
+    const summe = mitKosten.reduce((s, t) => s + t.kosten, 0)
+    if (mitKosten.length > 1) k.append(el('li', {}, el('b', { text: 'Zusammen' }), el('span', { text: `${summe.toFixed(2).replace('.', ',')} $` })))
+
+    const zuletzt = [stand?.aktualisiert, ...threads.map(t => t.aktualisiert)].filter(Boolean).sort().pop()
+    $('aktualisiert').textContent = zuletzt ? `Cockpit · aktualisiert ${zeit(zuletzt)}` : 'Cockpit · noch keine Meldung'
+  }
+
+  $('alle').addEventListener('click', () => anfragen_senden(threads.filter(t => t.weichtAb && !anfragen.has(t.id)).map(t => t.id)))
+  $('auto-projekt').addEventListener('change', async ev => {
+    autoProjekt = ev.target.checked
+    render()
+    if (!db) return
+    try { await db.collection('projekt').doc('einstellungen').set({ automatik: autoProjekt }) } catch (e) { console.warn(e) }
+    if (autoProjekt) anfragen_senden(threads.filter(t => t.weichtAb).map(t => t.id))
+  })
+
+  render()
+  const start = async () => {
+    db = await window.claude?.use?.('db')
+    if (!db) { $('aktualisiert').textContent = 'Cockpit · Datenbank nicht erreichbar'; return }
+    const fehler = e => { console.warn(e); $('aktualisiert').textContent = 'Cockpit · Daten konnten nicht geladen werden' }
+    db.collection('threads').onSnapshot(s => { threads = s.docs.map(d => ({ id: d.id, ...d.data() })); render() }, fehler)
+    db.collection('anfragen').onSnapshot(s => { anfragen = new Set(s.docs.map(d => d.id)); render() }, fehler)
+    db.collection('projekt').onSnapshot(s => {
+      for (const d of s.docs) {
+        if (d.id === 'stand') stand = d.data()
+        if (d.id === 'einstellungen') autoProjekt = !!d.data()?.automatik
+      }
+      render()
+    }, fehler)
+  }
+  start()
+})()
+</script>
