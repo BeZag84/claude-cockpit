@@ -258,3 +258,62 @@ export function ciAusLaeufen(text: string): CiStand {
     url: vorne?.html_url,
   }
 }
+
+// ---------------------------------------------------------------- Sitzungen aktiv abfragen
+
+export type SitzungsDaten = {
+  titel?: string
+  zustand?: 'working' | 'blocked' | 'review_ready' | 'done'
+  kontext?: number
+  modell?: string
+  effort?: string
+  kosten?: number
+  repo?: string
+  checkliste?: string
+  geaendert?: string
+}
+
+const BUCKET: Record<string, SitzungsDaten['zustand']> = {
+  WORKING: 'working',
+  BLOCKED: 'blocked',
+  REVIEW_READY: 'review_ready',
+  COMPLETED: 'done',
+}
+
+/** Liest die Antwort von get_session einer fremden Sitzung: Zustand, Kontext, Modell, Kosten, Checkliste, Repo. */
+export function sitzungLesen(text: string): SitzungsDaten | undefined {
+  const start = text.indexOf('{"ccr"')
+  if (start < 0) return undefined
+  let j: { ccr?: Record<string, unknown> } | undefined
+  const ende = text.lastIndexOf('}')
+  try {
+    j = JSON.parse(text.slice(start, ende + 1)) as { ccr?: Record<string, unknown> }
+  } catch {
+    return undefined
+  }
+  const c = j?.ccr
+  if (!c) return undefined
+  const meta = (c.external_metadata ?? {}) as Record<string, unknown>
+  const ctx = (meta.context_usage ?? {}) as { used_tokens?: number; max_tokens?: number }
+  const usage = (meta.usage ?? {}) as { cost_usd?: number }
+  const status = (meta.status ?? {}) as { text?: string }
+  const quellen = ((c.session_context as { sources?: { git_repository?: { url?: string } }[] } | undefined)?.sources ?? [])
+  const url = quellen.map(q => q.git_repository?.url).find(Boolean)
+  const repo = url?.match(/github\.com\/([^/]+\/[^/.\s]+)/)?.[1]
+  const bucket = String(c.status_bucket ?? '').replace('SESSION_STATUS_BUCKET_', '')
+  const modell = String(meta.last_served_model ?? meta.model ?? (c.session_context as { model?: string } | undefined)?.model ?? '').replace(/\[.*\]$/, '')
+  return {
+    titel: typeof c.title === 'string' ? c.title : undefined,
+    zustand: BUCKET[bucket],
+    kontext: ctx.used_tokens && ctx.max_tokens ? Math.round((ctx.used_tokens / ctx.max_tokens) * 100) : undefined,
+    modell: modell || undefined,
+    effort:
+      typeof meta.effort_level === 'string'
+        ? meta.effort_level
+        : (c.session_context as { effort_level?: string } | undefined)?.effort_level,
+    kosten: typeof usage.cost_usd === 'number' ? usage.cost_usd : undefined,
+    repo,
+    checkliste: status.text,
+    geaendert: typeof c.updated_at === 'string' ? c.updated_at : undefined,
+  }
+}

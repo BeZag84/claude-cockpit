@@ -23,6 +23,7 @@ import {
   type Aufruf,
   type Ergebnis,
   ciAusLaeufen,
+  sitzungLesen,
   type CiStand,
 } from './lib/aufgaben'
 import {
@@ -429,6 +430,7 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   })
   await verlaufErgaenzen($, jetzt)
   await fremdeAufgabenAbgleichen($, threads.filter(x => x.id !== id)).catch(() => undefined)
+  await sitzungenAbfragen($, threads, id).catch(() => undefined)
 }
 
 /** Repository, an dem diese Sitzung hängt (erstes Quell-Repo), damit auch Threads ohne `melden` ein Projekt haben. */
@@ -597,6 +599,66 @@ async function fremdeAufgabenAbgleichen($: E$, threads: ProjektThread[]): Promis
     action: 'set', collection: 'projekt', doc_id: 'aufgaben-abgleich', data: { gesehen },
     ...(index.v ? { if_version: index.v } : {}),
   })
+}
+
+/**
+ * Threads ohne eigene Mod (oder mit veralteter) aktiv abfragen: Zustand, Kontext, Modell, Effort, Kosten und
+ * Checkliste kommen aus `get_session`. Wer selbst meldet, wird nicht überschrieben. Höchstens alle drei Minuten,
+ * höchstens fünf Threads je Durchgang, die arbeitenden zuerst.
+ */
+let letzteAbfrage = 0
+async function sitzungenAbfragen($: E$, threads: ProjektThread[], eigeneId: string): Promise<void> {
+  if (!cfg.cockpitUrl || Date.now() - letzteAbfrage < 3 * 60 * 1000) return
+  letzteAbfrage = Date.now()
+  const RANG: Record<string, number> = { working: 0, blocked: 1, review_ready: 2 }
+  const kandidaten = threads
+    .filter(t => t.id !== eigeneId && t.sitzung && t.zustand !== 'done')
+    .sort((a, b) => (RANG[a.zustand] ?? 9) - (RANG[b.zustand] ?? 9) || String(b.aktivitaet).localeCompare(String(a.aktivitaet)))
+  let abgefragt = 0
+  for (const t of kandidaten) {
+    if (abgefragt >= 5) break
+    const alt = (await dbHolen($, 'threads', t.id)).data
+    if (alt && alt.herkunft !== 'abgefragt') continue // meldet selbst
+    if (alt?.abgefragtUm && Date.now() - Date.parse(String(alt.abgefragtUm)) < 3 * 60 * 1000) continue
+    abgefragt++
+    let text = ''
+    try {
+      text = mcpText(await $.mcp.call('claude-code-remote', 'get_session', { session_id: t.sitzung }))
+    } catch {
+      continue
+    }
+    const d = sitzungLesen(text)
+    if (!d) continue
+    const liste = d.checkliste ? checklisteLesen(d.checkliste) : undefined
+    const repo = d.repo
+    await dbSetzen($, 'threads', t.id, {
+      id: t.id,
+      titel: t.titel || d.titel || 'Thread',
+      link: threadLinkFuer(t.id, cfg.threadLink),
+      herkunft: 'abgefragt',
+      modVersion: null,
+      zustand: t.zustand === 'done' ? 'done' : d.zustand ?? t.zustand,
+      projekt: projektName(repo, cfg) ?? null,
+      repo: repo ?? null,
+      meilenstein: null,
+      aufgabenart: null,
+      issues: [],
+      modell: d.modell ?? null,
+      modellName: d.modell ? modellName(d.modell) : null,
+      effort: d.effort ?? null,
+      effortName: d.effort ? effortName(d.effort as Effort) : null,
+      empfehlung: null,
+      weichtAb: false,
+      kontext: d.kontext ?? null,
+      kosten: d.kosten ?? null,
+      automatik: null,
+      aufgaben: liste && liste.punkte.length
+        ? aufgabenZeile({ quelle: 'checkliste', titel: liste.titel, punkte: liste.punkte, geaendert: d.geaendert ?? new Date().toISOString() }, 'verlauf')
+        : null,
+      aktualisiert: t.aktivitaet ?? d.geaendert ?? new Date().toISOString(),
+      abgefragtUm: new Date().toISOString(),
+    })
+  }
 }
 
 /** Hängt alle zehn Minuten einen Messpunkt der Limits an (für Kurve und Prognose im Cockpit). */

@@ -400,7 +400,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
     return el('tr', { class: alt ? 'stale' : '' },
       el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null,
-        el('div', { class: 'muted', style: 'font-size:.72rem', text: t.modVersion ? `Mod ${t.modVersion}` : 'Mod älter als 0.4.1' })),
+        el('div', { class: 'muted', style: 'font-size:.72rem', title: t.herkunft === 'abgefragt' ? 'Dieser Thread meldet sich nicht selbst. Die Daten holt ein anderer Thread aus seiner Sitzung ab.' : '', text: t.herkunft === 'abgefragt' ? 'abgefragt (ohne Mod)' : t.modVersion ? `Mod ${t.modVersion}` : 'Mod älter als 0.4.1' })),
       el('td', {}, iss),
       el('td', {}, aufgabenZelle(t.id)),
       el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
@@ -548,7 +548,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
           el('td', {}, aufgabenZelle(t.id)), el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }),
           el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] }), prZeile(prVonThread(t.id))))
       })
-      g.append(el('details', { class: 'pgroup' }, el('summary', { class: 'empty', text: `Noch nicht gemeldet (${ungemeldet.length})` }), tabelle(zeilen)))
+      g.append(el('details', { class: 'pgroup', open: '' }, el('summary', { class: 'empty', text: `Noch nicht gemeldet (${ungemeldet.length})` }), tabelle(zeilen)))
     }
 
     // Meilensteine über alle Threads

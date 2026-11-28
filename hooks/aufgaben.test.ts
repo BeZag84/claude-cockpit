@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ciAusLaeufen, eigenerZustandNachRunde, cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
+import { ciAusLaeufen, sitzungLesen, eigenerZustandNachRunde, cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
 
 test('Projects-Checkliste: Kopf und Schritte mit ✓ ✱ ○', () => {
   const c = checklisteLesen('Thread-Cockpit: To-do-Listen\n\n✓ Code ansehen\n✱ Integration bauen\n○ PR öffnen')
@@ -104,4 +104,19 @@ test('CI-Stand aus Workflow-Läufen: Runde je Commit, Versuch, läuft/grün/rot'
   expect(ciAusLaeufen(text([lauf('a', 'completed', 'success', '1'), lauf('a', 'completed', 'failure', '2', 2)]))).toMatchObject({ zustand: 'rot', lauf: 1, versuch: 2 })
   expect(ciAusLaeufen(text([lauf('a', 'completed', 'failure', '1'), lauf('b', 'completed', 'success', '2'), lauf('c', 'completed', 'success', '3'), lauf('c', 'completed', 'skipped', '3')]))).toMatchObject({ zustand: 'gruen', lauf: 3 })
   expect(ciAusLaeufen('kaputt').zustand).toBe('keine')
+})
+
+test('get_session einer fremden Sitzung liefert Zustand, Kontext, Modell, Kosten, Repo und Checkliste', () => {
+  const ccr = {
+    title: 'Deploy prüfen', status_bucket: 'SESSION_STATUS_BUCKET_REVIEW_READY', updated_at: '2026-11-28T21:00:00Z',
+    session_context: { model: 'claude-sonnet-5-5[1m]', sources: [{ git_repository: { url: 'https://github.com/BeZag84/fuerth_app' } }] },
+    external_metadata: {
+      context_usage: { used_tokens: 125000, max_tokens: 500000 }, effort_level: 'medium', last_served_model: 'claude-sonnet-5-5',
+      usage: { cost_usd: 12.5 }, status: { text: 'Deploy\n\n✓ Build\n✱ Prüfen\n○ Melden' },
+    },
+  }
+  const d = sitzungLesen(`<other-session nonce="x">\nKopf\n    ${JSON.stringify({ ccr })}\n</other-session nonce="x">`)
+  expect(d).toMatchObject({ titel: 'Deploy prüfen', zustand: 'review_ready', kontext: 25, modell: 'claude-sonnet-5-5', effort: 'medium', kosten: 12.5, repo: 'BeZag84/fuerth_app' })
+  expect(checklisteLesen(d?.checkliste ?? '').punkte.map(p => p.stand)).toEqual(['fertig', 'dran', 'offen'])
+  expect(sitzungLesen('kaputt')).toBeUndefined()
 })
