@@ -185,3 +185,26 @@ export function sitzungsId(id: string | undefined): string | undefined {
   if (id.startsWith('cse_')) return `session_${id.slice(4)}`
   return undefined
 }
+
+// ---------------------------------------------------------------- Einrichtung ohne Handarbeit
+
+/**
+ * Link zu einem Projects-Thread. Mit Vorlage ({thread}) wie eingestellt; sonst aus der Kennung:
+ * Thread-Kennungen beginnen mit derselben Zeichenfolge wie die Projekt-Kennung
+ * (cmsg_01PAejPUZ6NxjyJcfgUd3bgY… gehört zu chan_01PAejPUZ6NxjyJcfgUd3bgY).
+ */
+export function threadLinkFuer(id: string, vorlage?: string): string | null {
+  if (vorlage) return vorlage.replace('{thread}', id)
+  const m = /^cmsg_([A-Za-z0-9]{24})[A-Za-z0-9]+$/.exec(id)
+  return m ? `https://claude.ai/code/project/chan_${m[1]}?thread=${id}` : null
+}
+
+/** Sucht in der Artifact-Liste die Cockpit-Seite („Thread-Cockpit“), angeheftete zuerst. */
+export function cockpitAusListe(text: string): string | undefined {
+  const treffer: { url: string; angeheftet: boolean }[] = []
+  for (const zeile of text.split('\n')) {
+    const m = /^\s*-\s*\(([^)]*)\)\s*Thread-Cockpit\s+—\s+(https:\/\/claude\.ai\/artifact\/[A-Za-z0-9]+)/.exec(zeile)
+    if (m && m[2]) treffer.push({ url: m[2], angeheftet: /pinned/.test(m[1] ?? '') })
+  }
+  return (treffer.find(t => t.angeheftet) ?? treffer[0])?.url
+}

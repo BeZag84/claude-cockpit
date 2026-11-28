@@ -237,11 +237,9 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   function threadLinkVon(id) {
     const direkt = sicherUrl(threads.find(x => x.id === id)?.link) || sicherUrl(standThreads().find(x => x.id === id)?.link)
     if (direkt) return direkt
-    for (const t of threads) {
-      const l = sicherUrl(t.link)
-      if (l && t.id && l.includes(t.id) && /^cmsg_/.test(id ?? '')) return l.split(t.id).join(id)
-    }
-    return null
+    // Thread-Kennungen beginnen mit der Projekt-Kennung: cmsg_<24 Zeichen>… gehört zu chan_<24 Zeichen>.
+    const m = /^cmsg_([A-Za-z0-9]{24})[A-Za-z0-9]+$/.exec(id ?? '')
+    return m ? `https://claude.ai/code/project/chan_${m[1]}?thread=${id}` : null
   }
 
   // Aufgabenliste: eigene Meldung des Threads oder aus seinem Verlauf gelesen; die neuere zählt.
@@ -255,7 +253,12 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   function aufgabenZelle(id) {
     const a = aufgabenVon(id)
     const punkte = a?.punkte ?? []
-    if (!punkte.length) return el('span', { class: 'muted', text: '–' })
+    if (!punkte.length) {
+      const zeile = threads.find(x => x.id === id)
+      // Ab Mod 0.4.0 trägt jede Meldung das Feld „aufgaben“ (auch leer); fehlt es, läuft dort noch eine ältere Mod.
+      if (zeile && !('aufgaben' in zeile)) return el('span', { class: 'muted', title: 'Dieser Thread läuft noch mit einer älteren Mod. Die Liste kommt nach dem Update (/plugin marketplace update claude-cockpit) oder sobald ein Thread mit neuer Mod sie aus dem Verlauf liest.', text: 'wartet auf Mod-Update' })
+      return el('span', { class: 'muted', text: zeile ? 'keine Liste geführt' : '–' })
+    }
     const f = punkte.filter(p => p.stand === 'fertig').length, d = punkte.filter(p => p.stand === 'dran').length
     const jetzt = punkte.find(p => p.stand === 'dran') ?? punkte.find(p => p.stand === 'offen')
     const liste = el('ol', {}, ...punkte.map(p => el('li', { class: p.stand }, el('span', { 'aria-hidden': 'true', text: STAND_ZEICHEN[p.stand] ?? '○' }), el('span', { text: p.text }))))
@@ -351,7 +354,8 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     if (t.kontext != null && t.kontext >= 85) emp.append(el('span', { class: 'pill p-bad', text: 'Übergabe schreiben' }))
     const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
     return el('tr', { class: alt ? 'stale' : '' },
-      el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
+      el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null,
+        el('div', { class: 'muted', style: 'font-size:.72rem', text: t.modVersion ? `Mod ${t.modVersion}` : 'Mod älter als 0.4.1' })),
       el('td', {}, iss),
       el('td', {}, aufgabenZelle(t.id)),
       el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),

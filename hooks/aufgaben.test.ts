@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
+import { cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
 
 test('Projects-Checkliste: Kopf und Schritte mit ✓ ✱ ○', () => {
   const c = checklisteLesen('Thread-Cockpit: To-do-Listen\n\n✓ Code ansehen\n✱ Integration bauen\n○ PR öffnen')
@@ -68,4 +68,22 @@ test('Sitzungskennung aus der Thread-Liste', () => {
   expect(sitzungsId('cse_01ABC')).toBe('session_01ABC')
   expect(sitzungsId('session_01ABC')).toBe('session_01ABC')
   expect(sitzungsId('cmsg_1')).toBeUndefined()
+})
+
+test('Thread-Link ohne Vorlage aus der Kennung', () => {
+  expect(threadLinkFuer('cmsg_01PAejPUZ6NxjyJcfgUd3bgY76Yz39Cait9eyFfD8UinkX'))
+    .toBe('https://claude.ai/code/project/chan_01PAejPUZ6NxjyJcfgUd3bgY?thread=cmsg_01PAejPUZ6NxjyJcfgUd3bgY76Yz39Cait9eyFfD8UinkX')
+  expect(threadLinkFuer('x', 'https://a/{thread}')).toBe('https://a/x')
+  expect(threadLinkFuer('sitzung')).toBeNull()
+})
+
+test('Cockpit-Seite in der Artifact-Liste finden, angeheftete zuerst', () => {
+  const liste = [
+    '- (mine, web page, not a Doc) Thread-Cockpit Entwurf — https://claude.ai/artifact/AAA — updated 2026-11-28',
+    '- (mine, web page, not a Doc) Thread-Cockpit — https://claude.ai/artifact/BBB — updated 2026-11-28',
+    '- (mine, web page, not a Doc, pinned) Thread-Cockpit — https://claude.ai/artifact/CCC — updated 2026-11-28',
+  ].join('\n')
+  expect(cockpitAusListe(liste)).toBe('https://claude.ai/artifact/CCC')
+  expect(cockpitAusListe(liste.split('\n').slice(0, 2).join('\n'))).toBe('https://claude.ai/artifact/BBB')
+  expect(cockpitAusListe('nichts')).toBeUndefined()
 })
