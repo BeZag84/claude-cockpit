@@ -45,3 +45,14 @@ Danach einmal im Projekt die Cockpit-Seite einrichten: den Thread bitten, das We
 `claude plugin validate .` prüft, `claude plugin test .` führt die Tests aus. Die reine Logik steht in `hooks/lib/modelle.ts`, die Engine-Anbindung in `hooks/register.tsx`, die Cockpit-Seite in `cockpit/index.html`.
 
 Entwurf und Begründung: https://claude.ai/artifact/8L9b2CnpXGUoyZmBoGyqSp
+
+## Empfehlungslogik (Stand 28.11., nach Anthropic-Doku)
+
+Quellen: [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Modellwahl](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Kosten in Claude Code](https://code.claude.com/docs/en/costs), [Advisor](https://code.claude.com/docs/en/advisor).
+
+- Umsetzung: Sonnet · mittel (Doku: „start at medium for well-specified tasks“). Recherche, Konzept, Issues, Fehlersuche: Opus · hoch. Umbau: Opus · mittel (Opus 5.5 Standard).
+- Nie Haiku als Standard: bei „low“ überspringt Haiku Suchen und Prüfschritte. CI/Nachsehen läuft auf Sonnet · niedrig.
+- Nie xhigh/max von selbst: laut Doku nur, wenn ein Qualitätsgewinn gemessen wurde.
+- Limit ≥ 80 %: Opus → Sonnet. Limit ≥ 95 %: zusätzlich Effort hoch → mittel, nie darunter.
+- Kontext ≥ 60 %: kein Wechsel auf ein kleineres Modell (Cache-Verlust, voller Verlauf wird neu gelesen). Aufstieg bleibt erlaubt.
+- Tipp bei Sonnet-Umsetzung: `/advisor opus` holt Opus nur an Entscheidungspunkten und ist laut Doku meist günstiger als Opus durchgehend.

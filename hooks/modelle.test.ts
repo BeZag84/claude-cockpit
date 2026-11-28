@@ -79,3 +79,20 @@ test('Limit-Prognose aus dem Anstieg', () => {
   expect(limitPrognose([{ t: 0, p: 40 }, { t: h, p: 40 }], h)).toBeUndefined()
   expect(limitPrognose([{ t: 0, p: 40 }], h)).toBeUndefined()
 })
+
+test('CI und Umsetzung werden nie auf Haiku gelegt', () => {
+  expect(empfehlen('ci', STANDARD, undefined)?.familie).toBe('sonnet')
+  expect(empfehlen('umsetzung', STANDARD, 99)?.familie).toBe('sonnet')
+})
+
+test('Fast am Limit sinkt auch der Effort von hoch auf mittel, nie darunter', () => {
+  expect(empfehlen('recherche', STANDARD, 85)).toMatchObject({ familie: 'sonnet', effort: 'high' })
+  expect(empfehlen('recherche', STANDARD, 99)).toMatchObject({ familie: 'sonnet', effort: 'medium' })
+  expect(empfehlen('korrektur', STANDARD, 99)?.effort).toBe('low')
+})
+
+test('Bei vollem Kontext bleibt ein größeres Modell, ein Aufstieg bleibt erlaubt', () => {
+  expect(empfehlen('umsetzung', STANDARD, undefined, { kontext: 70, aktuell: 'opus' })?.familie).toBe('opus')
+  expect(empfehlen('umsetzung', STANDARD, undefined, { kontext: 30, aktuell: 'opus' })?.familie).toBe('sonnet')
+  expect(empfehlen('recherche', STANDARD, undefined, { kontext: 90, aktuell: 'sonnet' })?.familie).toBe('opus')
+})
