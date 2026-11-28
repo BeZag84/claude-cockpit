@@ -9,7 +9,7 @@ Eine Mod für Claude (Claude Code und Claude Projects), die den Überblick über
 - **Automatik**, je Thread oder für das ganze Projekt. Die Obergrenze (Standard Opus) gilt auch dort, Fable nur, wenn der Nutzer es selbst nennt.
 - **Cockpit-Seite** (Artifact mit Datenbank): Fortschrittsringe und Balken für Threads, Issues, 5-Stunden- und Wochenlimit mit Prognose, Threads nach Projekt gegliedert, Meilenstein-Fortschritt, Filter, Limit-Verlauf, „Alle Empfehlungen übernehmen“, Wartet auf dich, offene PRs, Verbrauch.
 - **Panel und Statuszeile** in Claude Code Desktop und im Terminal (`/cockpit`).
-- **Wächter**: Kontext-Übergabe ab 85 %, sparsamere Empfehlung ab 80 % Limit, kein Push direkt auf main/master, keine Modellwahl über der Obergrenze.
+- **Wächter**: Kontext-Übergabe ab 85 %, Limit-Warnung ab 80 %, kein Push direkt auf main/master, keine Modellwahl über der Obergrenze.
 
 ## Was nicht geht
 
@@ -53,6 +53,6 @@ Quellen: [Effort](https://platform.claude.com/docs/en/build-with-claude/effort),
 - Umsetzung: Sonnet · mittel (Doku: „start at medium for well-specified tasks“). Recherche, Konzept, Issues, Fehlersuche: Opus · hoch. Umbau: Opus · mittel (Opus 5.5 Standard).
 - Nie Haiku als Standard: bei „low“ überspringt Haiku Suchen und Prüfschritte. CI/Nachsehen läuft auf Sonnet · niedrig.
 - Nie xhigh/max von selbst: laut Doku nur, wenn ein Qualitätsgewinn gemessen wurde.
-- Limit ≥ 80 %: Opus → Sonnet. Limit ≥ 95 %: zusätzlich Effort hoch → mittel, nie darunter.
+- Das 5-Stunden-Limit ändert die Wahl nicht (gleichbleibende Qualität, Entscheidung Benny 28.11.), es warnt nur ab 80 %.
 - Kontext ≥ 60 %: kein Wechsel auf ein kleineres Modell (Cache-Verlust, voller Verlauf wird neu gelesen). Aufstieg bleibt erlaubt.
 - Tipp bei Sonnet-Umsetzung: `/advisor opus` holt Opus nur an Entscheidungspunkten und ist laut Doku meist günstiger als Opus durchgehend.
