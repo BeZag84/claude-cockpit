@@ -64,8 +64,6 @@ export const STANDARD: Einstellungen = {
   },
 }
 
-/** Ab dieser Auslastung des 5-Stunden-Limits wird auch der Effort gesenkt. */
-export const LIMIT_SEHR_KNAPP = 95
 /** Ab diesem Kontext-Füllstand lohnt ein Wechsel auf ein kleineres Modell nicht mehr. */
 export const KONTEXT_KEIN_WECHSEL = 60
 
@@ -131,7 +129,7 @@ export function wirksameArt(art: Aufgabenart | undefined, issues: readonly Issue
   return art
 }
 
-/** Empfehlung für eine Aufgabenart, gedeckelt und bei hoher Limit-Auslastung sparsamer. */
+/** Empfehlung für eine Aufgabenart, gedeckelt auf die Obergrenze; das Limit warnt nur. */
 export function empfehlen(
   art: Aufgabenart | undefined,
   cfg: Einstellungen,
@@ -146,19 +144,9 @@ export function empfehlen(
     familie = cfg.maxModell
     grund += `, gedeckelt auf ${familieName(familie)}`
   }
+  // Das Limit ändert die Wahl nicht (gleichbleibende Qualität), es warnt nur.
   if (limitProzent !== undefined && limitProzent >= cfg.limitSchwelle) {
-    // Bei knappem Limit nur Opus auf Sonnet senken; der Effort bleibt, Haiku nur laut Tabelle.
-    if (familie === 'opus' || familie === 'fable') {
-      familie = 'sonnet'
-      grund += `, sparsamer wegen 5-Stunden-Limit (${limitProzent} %)`
-    } else {
-      grund += `, Limit knapp (${limitProzent} %)`
-    }
-    // Fast am Limit: Effort eine Stufe tiefer, aber nie unter „mittel“ und nie unter die Tabelle.
-    if (limitProzent >= LIMIT_SEHR_KNAPP && effort === 'high') {
-      effort = 'medium'
-      grund += ', Effort gesenkt'
-    }
+    grund += `, Achtung 5-Stunden-Limit bei ${limitProzent} %`
   }
   // Voller Kontext: Ein Wechsel auf ein kleineres Modell liest den ganzen Verlauf neu
   // (Cache weg) und kostet oft mehr, als er spart. Dann nur den Effort anpassen.

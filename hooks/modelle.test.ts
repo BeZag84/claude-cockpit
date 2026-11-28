@@ -13,13 +13,11 @@ test('Obergrenze deckelt die Empfehlung', () => {
   expect(empfehlen('recherche', cfg, undefined)?.familie).toBe('sonnet')
 })
 
-test('Hohes 5-Stunden-Limit senkt nur Opus auf Sonnet, nie Sonnet auf Haiku', () => {
-  const v = empfehlen('recherche', STANDARD, 90)
-  expect(v?.familie).toBe('sonnet')
-  expect(v?.effort).toBe('high')
-  const u = empfehlen('umsetzung', STANDARD, 91)
-  expect(u?.familie).toBe('sonnet')
-  expect(u?.effort).toBe('medium')
+test('Hohes 5-Stunden-Limit ändert die Wahl nicht, es warnt nur', () => {
+  expect(empfehlen('recherche', STANDARD, 99)).toMatchObject({ familie: 'opus', effort: 'high' })
+  expect(empfehlen('recherche', STANDARD, 99)?.grund).toContain('Limit')
+  expect(empfehlen('umsetzung', STANDARD, 99)).toMatchObject({ familie: 'sonnet', effort: 'medium' })
+  expect(empfehlen('recherche', STANDARD, 10)?.grund).not.toContain('Limit')
 })
 
 test('Abweichung und Obergrenze', () => {
@@ -83,12 +81,6 @@ test('Limit-Prognose aus dem Anstieg', () => {
 test('CI und Umsetzung werden nie auf Haiku gelegt', () => {
   expect(empfehlen('ci', STANDARD, undefined)?.familie).toBe('sonnet')
   expect(empfehlen('umsetzung', STANDARD, 99)?.familie).toBe('sonnet')
-})
-
-test('Fast am Limit sinkt auch der Effort von hoch auf mittel, nie darunter', () => {
-  expect(empfehlen('recherche', STANDARD, 85)).toMatchObject({ familie: 'sonnet', effort: 'high' })
-  expect(empfehlen('recherche', STANDARD, 99)).toMatchObject({ familie: 'sonnet', effort: 'medium' })
-  expect(empfehlen('korrektur', STANDARD, 99)?.effort).toBe('low')
 })
 
 test('Bei vollem Kontext bleibt ein größeres Modell, ein Aufstieg bleibt erlaubt', () => {
