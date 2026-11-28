@@ -1,0 +1,7 @@
+{
+  "name": "claude-cockpit",
+  "owner": { "name": "BeZag84" },
+  "plugins": [
+    { "name": "thread-cockpit", "source": "./", "description": "Zeigt je Thread Meilenstein, Issues, Modell, Effort und Kontext und empfiehlt Modell und Effort." }
+  ]
+}

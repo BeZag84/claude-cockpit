@@ -1,0 +1,57 @@
+import { expect, test } from 'claude-code/testing'
+
+import { STANDARD, empfehlen, standardEffort, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
+
+test('Umsetzung empfiehlt Sonnet mittel, Recherche Opus hoch', () => {
+  expect(empfehlen('umsetzung', STANDARD, undefined)?.familie).toBe('sonnet')
+  expect(empfehlen('recherche', STANDARD, undefined)).toMatchObject({ familie: 'opus', effort: 'high' })
+  expect(empfehlen(undefined, STANDARD, undefined)).toBeUndefined()
+})
+
+test('Obergrenze deckelt die Empfehlung', () => {
+  const cfg = { ...STANDARD, maxModell: 'sonnet' as const }
+  expect(empfehlen('recherche', cfg, undefined)?.familie).toBe('sonnet')
+})
+
+test('Hohes 5-Stunden-Limit empfiehlt sparsamer', () => {
+  const v = empfehlen('recherche', STANDARD, 90)
+  expect(v?.familie).toBe('sonnet')
+  expect(v?.effort).toBe('medium')
+})
+
+test('Abweichung und Obergrenze', () => {
+  const v = empfehlen('umsetzung', STANDARD, undefined)
+  expect(weichtAb(v, 'claude-opus-5-5', 'medium')).toBe(true)
+  expect(weichtAb(v, 'claude-sonnet-5-5', 'medium')).toBe(false)
+  expect(ueberGrenze('claude-fable-5-2', 'opus')).toBe(true)
+  expect(ueberGrenze('claude-opus-5-5', 'opus')).toBe(false)
+})
+
+test('Issue als Markdown-Link mit Nummer und Titel', () => {
+  const t = issueLink({ nummer: 904, titel: 'Datenquelle gestört', repo: 'BeZag84/Heimatkulisse', stand: 'dran' })
+  expect(t).toBe('[#904 Datenquelle gestört](https://github.com/BeZag84/Heimatkulisse/issues/904)')
+})
+
+test('Statuszeile enthält Meilenstein, Issues, Modell und Kontext', () => {
+  const z = statuszeile(
+    {
+      meilenstein: 'Sprint 28.11.',
+      issues: [{ nummer: 903, stand: 'fertig', repo: 'a/b', titel: 'X' }],
+      modell: 'claude-opus-5-5',
+      effort: 'high',
+      kontextProzent: 88,
+      automatik: false,
+    },
+    STANDARD,
+  )
+  expect(z).toContain('Sprint 28.11.')
+  expect(z).toContain('Fertig [#903 X]')
+  expect(z).toContain('Opus 5.5 · hoch')
+  expect(z).toContain('Übergabe schreiben')
+})
+
+test('Standard-Effort je Familie und großer Umbau bleibt bei Opus mittel', () => {
+  expect(standardEffort('claude-opus-5-5')).toBe('medium')
+  expect(standardEffort('claude-sonnet-5-5')).toBe('high')
+  expect(empfehlen('umbau', STANDARD, undefined)).toMatchObject({ familie: 'opus', effort: 'medium' })
+})
