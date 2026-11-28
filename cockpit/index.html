@@ -187,7 +187,6 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   <div class="box"><h3>Meilensteine</h3><div id="meilensteine" style="display:flex;flex-direction:column;gap:10px"><span class="muted">Keine Angaben.</span></div></div>
 
   <div class="grid2">
-    <div class="box"><h3>Wartet auf dich</h3><ul class="list" id="warten"><li class="muted">Nichts offen.</li></ul></div>
     <div class="box"><h3>Pull Requests</h3><ul class="list" id="prs"><li class="muted">Keine Angaben.</li></ul></div>
   </div>
 
@@ -357,7 +356,12 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     }
   }
 
-  function projektVon(t) { return t.projekt || (t.repo ? t.repo.split('/').pop() : null) || 'Ohne Projekt' }
+  // Projekt eines Threads: gemeldeter Name, Repo, sonst das Projekt, in dessen Projektstand er steht.
+  function projektAusStand(id) {
+    for (const d of standDocs) if ((d.threads ?? []).some(t => t.id === id) && d._doc && d._doc.startsWith('stand-')) return d._doc.slice(6).split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+    return null
+  }
+  function projektVon(t) { return t.projekt || (t.repo ? t.repo.split('/').pop() : null) || projektAusStand(t.id) || 'Ohne Projekt' }
 
   function threadZeile(t, jetzt, zustandVon, alt) {
     const link = threadLinkVon(t.id)
@@ -532,13 +536,6 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
       mz.append(el('div', { class: 'ms-row' }, el('span', { text: name }), c.gesamt ? segmente(c.fertig, c.dran, c.gesamt) : el('span', { class: 'muted', text: 'keine Issues gemeldet' }), el('span', { class: 'muted nw', text: c.gesamt ? `${c.fertig}/${c.gesamt} erledigt` : '' })))
     }
 
-    const w = $('warten'); w.replaceChildren()
-    if (wartend.length === 0) w.append(el('li', { class: 'muted', text: 'Nichts offen.' }))
-    for (const t of wartend) {
-      const link = threadLinkVon(t.id)
-      w.append(el('li', {}, link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })))
-    }
-
     const p = $('prs'); p.replaceChildren()
     const prs = standPrs()
     const offenePrs = prs.filter(x => x.zustand === 'open' || x.zustand === 'draft')
@@ -594,7 +591,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     db.collection('projekt').onSnapshot(s => {
       standDocs = []
       for (const d of s.docs) {
-        if (d.id === 'stand' || d.id.startsWith('stand-')) standDocs.push(d.data())
+        if (d.id === 'stand' || d.id.startsWith('stand-')) standDocs.push({ ...d.data(), _doc: d.id })
         if (d.id === 'einstellungen') autoProjekt = !!d.data()?.automatik
         if (d.id === 'verlauf') verlauf = d.data()?.proben ?? []
       }

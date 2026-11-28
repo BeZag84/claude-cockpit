@@ -194,13 +194,14 @@ type ProjektThread = { id: string; titel: string; zustand: string; sitzung?: str
 async function projektThreads($: E$): Promise<ProjektThread[]> {
   const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
   const zeilen = (liste?.sessions ?? liste?.threads ?? []) as {
-    thread_id?: string; id?: string; title?: string; state?: string; session_id?: string; last_activity_at?: string
+    thread_id?: string; id?: string; title?: string; state?: string; session_id?: string; last_activity_at?: string; resolved?: boolean
   }[]
   return zeilen
     .map(x => ({
       id: x.thread_id ?? x.id ?? '',
       titel: x.title ?? '',
-      zustand: x.state ?? '',
+      // Als gelöst markierte Threads sind erledigt, egal ob der Thread selbst „wartet“ oder „bereit“ meldet.
+      zustand: x.resolved === true ? 'done' : x.state ?? '',
       sitzung: sitzungsId(x.session_id),
       aktivitaet: x.last_activity_at,
     }))
