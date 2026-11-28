@@ -7,7 +7,7 @@ Eine Mod für Claude (Claude Code und Claude Projects), die den Überblick über
 - **Statuszeile unter jeder Thread-Antwort** (nur in Projects-Threads): Meilenstein, Issues, Modell · Effort, Kontext, Tipp.
 - **Übernehmen-Karte**, sobald die Empfehlung vom laufenden Modell abweicht: „Übernehmen“, „So lassen“, „Immer automatisch folgen“.
 - **Automatik**, je Thread oder für das ganze Projekt. Die Obergrenze (Standard Opus) gilt auch dort, Fable nur, wenn der Nutzer es selbst nennt.
-- **Cockpit-Seite** (Artifact mit Datenbank): alle Threads eines Projekts, „Alle Empfehlungen übernehmen“, Wartet auf dich, offene PRs, Verbrauch.
+- **Cockpit-Seite** (Artifact mit Datenbank): Fortschrittsringe und Balken für Threads, Issues, 5-Stunden- und Wochenlimit mit Prognose, Threads nach Projekt gegliedert, Meilenstein-Fortschritt, Filter, Limit-Verlauf, „Alle Empfehlungen übernehmen“, Wartet auf dich, offene PRs, Verbrauch.
 - **Panel und Statuszeile** in Claude Code Desktop und im Terminal (`/cockpit`).
 - **Wächter**: Kontext-Übergabe ab 85 %, sparsamere Empfehlung ab 80 % Limit, kein Push direkt auf main/master, keine Modellwahl über der Obergrenze.
 
@@ -38,6 +38,7 @@ Danach einmal im Projekt die Cockpit-Seite einrichten: den Thread bitten, das We
 | `cockpitUrl` | Adresse der Cockpit-Seite |
 | `threadLink` | Link-Vorlage mit `{thread}` |
 | `repo` | Standard-Repository für Issue-Links |
+| `projekte` | Anzeigename je Repository, z. B. `{ "BeZag84/heimatkulisse": "Heimatkulisse" }`; danach gruppiert die Cockpit-Seite |
 
 ## Entwicklung
 

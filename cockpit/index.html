@@ -96,6 +96,34 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
 @media (max-width:700px){.grid2{grid-template-columns:1fr}}
 .box{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .box h3{font-size:.95rem}
+
+/* Fortschrittsgrafiken */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi{display:flex;gap:12px;align-items:center;padding:12px}
+.kpi .tx{min-width:0;display:flex;flex-direction:column;gap:1px}
+.kpi .v{font:600 1.2rem var(--f-display)} .kpi .s{font-size:.74rem;color:var(--muted);line-height:1.35}
+.ring{--p:0;--c:var(--accent);flex:none;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--line) 0)}
+.ring::before{content:"";grid-area:1/1;width:48px;height:48px;border-radius:50%;background:var(--surface)}
+.ring b{grid-area:1/1;font:600 .8rem var(--f-mono);z-index:1}
+.ring.w{--c:var(--warn)} .ring.b{--c:var(--bad)}
+.pbar{height:9px;border-radius:5px;background:var(--line);overflow:hidden;display:flex}
+.pbar i{display:block;height:100%;background:var(--accent)} .pbar i.dran{background:var(--warn)}
+.pgroup{border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
+.pgroup > header{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--chip)}
+.pgroup > header h3{flex:1 1 160px}
+.pgroup > header .pbar{flex:1 1 200px;max-width:320px}
+.pgroup .tbl{border:none;border-radius:0}
+.ms-row{display:grid;grid-template-columns:minmax(120px,1fr) 2fr auto;gap:10px;align-items:center}
+@media (max-width:600px){.ms-row{grid-template-columns:1fr}}
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+select{font:500 .82rem var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+.hbar{display:grid;grid-template-columns:minmax(110px,1fr) 3fr auto;gap:10px;align-items:center;font-size:.85rem}
+.hbar .pbar{height:8px}
+.spark{width:100%;height:auto;max-height:150px}
+.spark .g{stroke:var(--line);stroke-width:1} .spark .l5{stroke:var(--accent)} .spark .l7{stroke:var(--warn);stroke-dasharray:4 3}
+.spark polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke}
+.legend{display:flex;gap:16px;font-size:.78rem;color:var(--muted)}
+details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted)}
 </style>
 <div class="wrap" style="gap:28px">
   <header style="display:flex;flex-direction:column;gap:6px">
@@ -112,21 +140,31 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     <label class="tog"><input type="checkbox" id="auto-projekt"><span class="sw" aria-hidden="true"></span>Automatik für alle Threads</label>
   </div>
 
+  <div class="box" id="dringend-box" hidden><h3>Braucht dich</h3><ul class="list" id="dringend"></ul></div>
+
   <section>
     <h2>Threads</h2>
-    <div class="tbl"><table>
-      <thead><tr><th>Thread</th><th>Meilenstein · Issues</th><th>Modell · Effort</th><th>Kontext</th><th>Empfehlung</th><th>Zustand</th></tr></thead>
-      <tbody id="zeilen"><tr><td colspan="6" class="empty">Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.</td></tr></tbody>
-    </table></div>
-    <p class="muted" style="font-size:.85rem">„Übernehmen“ gibt dem Thread Bescheid. Er stellt sich am Anfang seiner nächsten Runde um. Zeilen ohne Meldung seit zwei Stunden sind blass.</p>
+    <div class="filters">
+      <label class="muted" style="font-size:.82rem">Projekt <select id="f-projekt"><option value="">alle</option></select></label>
+      <label class="tog"><input type="checkbox" id="f-alt"><span class="sw" aria-hidden="true"></span>Erledigte und ältere zeigen</label>
+    </div>
+    <div id="gruppen" style="display:flex;flex-direction:column;gap:16px"></div>
+    <p class="muted" style="font-size:.85rem">„Übernehmen“ gibt dem Thread Bescheid. Er stellt sich am Anfang seiner nächsten Runde um. Threads ohne Meldung seit zwei Stunden sind blass; ohne Meldung seit einem Tag oder erledigt sind sie eingeklappt.</p>
   </section>
+
+  <div class="box"><h3>Meilensteine</h3><div id="meilensteine" style="display:flex;flex-direction:column;gap:10px"><span class="muted">Keine Angaben.</span></div></div>
 
   <div class="grid2">
     <div class="box"><h3>Wartet auf dich</h3><ul class="list" id="warten"><li class="muted">Nichts offen.</li></ul></div>
     <div class="box"><h3>Pull Requests</h3><ul class="list" id="prs"><li class="muted">Keine Angaben.</li></ul></div>
   </div>
 
-  <div class="box"><h3>Verbrauch je Thread (geschätzt)</h3><ul class="list" id="kosten"><li class="muted">Keine Angaben.</li></ul></div>
+  <div class="grid2">
+    <div class="box"><h3>Verbrauch je Projekt (geschätzt)</h3><div id="kosten-projekt" style="display:flex;flex-direction:column;gap:8px"><span class="muted">Keine Angaben.</span></div></div>
+    <div class="box"><h3>Verbrauch je Modell (geschätzt)</h3><div id="kosten-modell" style="display:flex;flex-direction:column;gap:8px"><span class="muted">Keine Angaben.</span></div></div>
+  </div>
+
+  <div class="box"><h3>Limits im Verlauf</h3><div id="verlauf"><span class="muted">Der Verlauf füllt sich, sobald Threads Messpunkte melden (alle zehn Minuten).</span></div></div>
 </div>
 
 <script>
@@ -143,21 +181,80 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     for (const c of kids) if (c !== null && c !== undefined) n.append(c)
     return n
   }
+  const svgEl = (tag, attrs = {}) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v)
+    return n
+  }
   const sicherUrl = u => typeof u === 'string' && u.startsWith('https://') ? u : null
   const zeit = iso => { try { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+  const tagZeit = iso => { try { return new Date(iso).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+  const geld = n => n.toFixed(2).replace('.', ',') + ' $'
+  const STUNDE = 3600 * 1000
   const ZUSTAND = { working: ['arbeitet', 'p-ok'], blocked: ['wartet auf dich', 'p-warn'], review_ready: ['bereit zur Prüfung', 'p-warn'], done: ['fertig', 'p-ok'], failed: ['fehlgeschlagen', 'p-bad'], stopped: ['gestoppt', 'p-bad'] }
+  const stufe = p => p >= 85 ? 'b' : p >= 70 ? 'w' : ''
 
-  let threads = [], stand = null, anfragen = new Set(), autoProjekt = false, db = null
+  let threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null
+  let filterProjekt = '', zeigeAlt = false
+
+  const standThreads = () => { const m = new Map(); for (const d of standDocs) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
+  const standPrs = () => { const m = new Map(); for (const d of standDocs) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
+  const frischester = () => [...standDocs].sort((a, b) => String(b.aktualisiert).localeCompare(String(a.aktualisiert)))[0]
 
   function issueLink(i) {
     const text = `${i.stand === 'fertig' ? '✓ ' : ''}#${i.nummer}${i.titel ? ' ' + i.titel : ''}`
     const url = sicherUrl(i.url)
     return url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text })
   }
-
   function bar(p) {
-    const b = el('span', { class: 'bar' + (p >= 85 ? ' b' : p >= 70 ? ' w' : '') })
+    const b = el('span', { class: 'bar ' + stufe(p) })
     const i = el('i'); i.style.width = Math.min(100, Math.max(0, p)) + '%'; b.append(i); return b
+  }
+  function ring(p, text, farbe) {
+    const r = el('div', { class: 'ring ' + (farbe ?? stufe(p)), role: 'img', 'aria-label': `${text}` }, el('b', { text }))
+    r.style.setProperty('--p', Math.min(100, Math.max(0, p)))
+    return r
+  }
+  function kpi(p, ringText, titel, unter, farbe) {
+    return el('div', { class: 'kpi' }, ring(p, ringText, farbe), el('div', { class: 'tx' }, el('div', { class: 'v', text: titel }), ...[].concat(unter).filter(Boolean).map(u => el('div', { class: 's', text: u }))))
+  }
+  function segmente(fertig, dran, gesamt) {
+    const b = el('div', { class: 'pbar', role: 'img', 'aria-label': `${fertig} von ${gesamt} erledigt, ${dran} in Arbeit` })
+    const a = el('i'); a.style.width = gesamt ? (fertig / gesamt * 100) + '%' : '0'
+    const c = el('i', { class: 'dran' }); c.style.width = gesamt ? (dran / gesamt * 100) + '%' : '0'
+    b.append(a, c); return b
+  }
+
+  // Issues über alle Threads zählen, ohne Doppelte (fertig vor dran vor offen).
+  const RANG = { fertig: 3, dran: 2, offen: 1 }
+  function issuesZaehlen(liste) {
+    const m = new Map()
+    for (const t of liste) for (const i of t.issues ?? []) {
+      const k = `${i.repo ?? t.repo ?? ''}#${i.nummer}`
+      if (!m.has(k) || RANG[i.stand] > RANG[m.get(k).stand]) m.set(k, i)
+    }
+    const v = [...m.values()]
+    return { fertig: v.filter(i => i.stand === 'fertig').length, dran: v.filter(i => i.stand === 'dran').length, offen: v.filter(i => i.stand === 'offen').length, gesamt: v.length }
+  }
+
+  // Prognose: Anstieg seit dem letzten Rücksetzen, bis 100 % hochgerechnet.
+  function prognose(feld, ende) {
+    const pr = verlauf.filter(x => typeof x[feld] === 'number').map(x => ({ t: Date.parse(x.t), p: x[feld] }))
+    if (pr.length < 2) return null
+    let start = pr.length - 1
+    while (start > 0 && pr[start - 1].p <= pr[start].p) start--
+    const seg = pr.slice(start), a = seg[0], b = seg[seg.length - 1]
+    if (seg.length < 2 || b.t - a.t < 10 * 60 * 1000 || b.p <= a.p || b.p >= 100) return null
+    const voll = b.t + (100 - b.p) / (b.p - a.p) * (b.t - a.t)
+    const reset = ende ? Date.parse(ende) : null
+    return { voll, vorReset: reset === null || voll < reset }
+  }
+  function limitKachel(p, titel, ende, feld, lang) {
+    if (typeof p !== 'number') return kpi(0, '–', titel, 'noch keine Messung')
+    const pr = prognose(feld, ende)
+    const zeilen = [ende ? `frei ab ${lang ? tagZeit(ende) : zeit(ende)}` : null]
+    if (pr) zeilen.push(pr.vorReset ? `Tempo reicht nur bis ${lang ? tagZeit(pr.voll) : zeit(pr.voll)}` : 'reicht bis zur Rücksetzung')
+    return kpi(p, `${Math.round(p)} %`, titel, zeilen)
   }
 
   async function anfragen_senden(ids) {
@@ -167,95 +264,172 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     }
   }
 
+  function projektVon(t) { return t.projekt || (t.repo ? t.repo.split('/').pop() : null) || 'Ohne Projekt' }
+
+  function threadZeile(t, jetzt, zustandVon, alt) {
+    const link = sicherUrl(t.link)
+    const titel = /^cmsg_/.test(t.titel ?? '') ? (standThreads().find(x => x.id === t.id)?.titel || 'Unbenannter Thread') : t.titel
+    const name = link ? el('a', { class: 'tname', href: link, target: '_blank', rel: 'noopener', text: titel }) : el('span', { class: 'tname', text: titel })
+    const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { class: 'ms muted', text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(i => { const a = issueLink(i); a.title = a.textContent; return a }))
+    const offen = (t.issues ?? []).filter(i => i.stand === 'offen').length
+    if (offen) iss.append(el('span', { class: 'muted', text: `noch ${offen} offen` }))
+    const emp = el('div', { class: 'row-actions' })
+    if (!t.empfehlung) emp.append(el('span', { class: 'muted', text: '–' }))
+    else if (!t.weichtAb) emp.append(el('span', { text: 'passt' }))
+    else if (anfragen.has(t.id)) emp.append(el('span', { text: t.empfehlung.name }), el('span', { class: 'pill p-warn', text: 'wird umgestellt' }))
+    else emp.append(el('span', { text: t.empfehlung.name }), el('button', { class: 'btn sm', type: 'button', text: 'Übernehmen', onclick: () => anfragen_senden([t.id]) }))
+    if (t.kontext != null && t.kontext >= 85) emp.append(el('span', { class: 'pill p-bad', text: 'Übergabe schreiben' }))
+    const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
+    return el('tr', { class: alt ? 'stale' : '' },
+      el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
+      el('td', {}, iss),
+      el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
+      el('td', {}, t.kontext != null ? el('div', { class: 'nw' }, bar(t.kontext), ` ${t.kontext} %`) : '–'),
+      el('td', {}, emp),
+      el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] })))
+  }
+
+  function tabelle(zeilen) {
+    return el('div', { class: 'tbl' }, el('table', {},
+      el('thead', {}, el('tr', {}, ...['Thread', 'Meilenstein · Issues', 'Modell · Effort', 'Kontext', 'Empfehlung', 'Zustand'].map(h => el('th', { text: h })))),
+      el('tbody', {}, ...zeilen)))
+  }
+
+  function balken(zeilenDaten, ziel) {
+    ziel.replaceChildren()
+    if (zeilenDaten.length === 0) { ziel.append(el('span', { class: 'muted', text: 'Keine Angaben.' })); return }
+    const max = Math.max(...zeilenDaten.map(z => z.wert)) || 1
+    for (const z of zeilenDaten) {
+      const b = el('div', { class: 'pbar' }); const i = el('i'); i.style.width = (z.wert / max * 100) + '%'; b.append(i)
+      ziel.append(el('div', { class: 'hbar' }, el('span', { text: z.name }), b, el('span', { class: 'muted nw', text: geld(z.wert) })))
+    }
+    const summe = zeilenDaten.reduce((s, z) => s + z.wert, 0)
+    if (zeilenDaten.length > 1) ziel.append(el('div', { class: 'hbar' }, el('b', { text: 'Zusammen' }), el('span'), el('b', { class: 'nw', text: geld(summe) })))
+  }
+
+  function verlaufZeichnen() {
+    const ziel = $('verlauf')
+    const pr = verlauf.filter(x => x.t).map(x => ({ t: Date.parse(x.t), l5: x.l5, l7: x.l7 })).slice(-120)
+    if (pr.length < 2) return
+    ziel.replaceChildren()
+    const t0 = pr[0].t, t1 = pr[pr.length - 1].t || t0 + 1
+    const X = t => 300 * (t - t0) / ((t1 - t0) || 1), Y = p => 60 - 60 * Math.min(100, p) / 100
+    const svg = svgEl('svg', { class: 'spark', viewBox: '0 0 300 60', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Verlauf von 5-Stunden- und Wochenlimit in Prozent' })
+    for (const p of [0, 50, 100]) svg.append(svgEl('line', { class: 'g', x1: 0, x2: 300, y1: Y(p), y2: Y(p) }))
+    for (const [feld, kl] of [['l7', 'l7'], ['l5', 'l5']]) {
+      const punkte = pr.filter(x => typeof x[feld] === 'number').map(x => `${X(x.t).toFixed(1)},${Y(x[feld]).toFixed(1)}`).join(' ')
+      if (punkte) svg.append(svgEl('polyline', { class: kl, points: punkte }))
+    }
+    ziel.append(svg, el('div', { class: 'legend' }, el('span', { text: '— 5-Stunden-Limit' }), el('span', { text: '- - Wochenlimit' }), el('span', { text: `${tagZeit(pr[0].t)} bis ${zeit(t1)}` })))
+  }
+
   function render() {
     const jetzt = Date.now()
-    const zustandVon = id => (stand?.threads ?? []).find(t => t.id === id)?.zustand
+    const sThreads = standThreads()
+    const zustandVon = id => sThreads.find(t => t.id === id)?.zustand
     const abw = threads.filter(t => t.weichtAb && !anfragen.has(t.id))
-    const issues = threads.flatMap(t => t.issues ?? [])
-    const fertig = issues.filter(i => i.stand === 'fertig').length
-    const wartend = (stand?.threads ?? []).filter(t => t.zustand === 'blocked')
-    const aktiv = (stand?.threads ?? []).filter(t => t.zustand === 'working').length || threads.length
+    const wartend = sThreads.filter(t => t.zustand === 'blocked')
+    const gesamtThreads = sThreads.length || threads.length
+    const aktiv = sThreads.filter(t => t.zustand === 'working').length || (sThreads.length ? 0 : threads.length)
+    const z = issuesZaehlen(threads)
+    const fr = frischester() ?? {}
 
-    const kpis = $('kpis'); kpis.replaceChildren()
-    const kpi = (v, l) => kpis.append(el('div', { class: 'kpi' }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l })))
-    kpi(`${aktiv} aktiv`, `von ${(stand?.threads ?? []).length || threads.length} Threads im Projekt`)
-    kpi(issues.length ? `${fertig} / ${issues.length}` : '–', 'Issues erledigt (gemeldet)')
-    kpi(stand?.limit5 != null ? `${stand.limit5} %` : '–', stand?.limit5Ende ? `5-Stunden-Limit, frei ab ${zeit(stand.limit5Ende)}` : '5-Stunden-Limit')
-    kpi(`${wartend.length} warten`, 'auf deine Antwort')
+    // Kennzahlen mit Fortschrittsringen
+    const kp = $('kpis'); kp.replaceChildren(
+      kpi(gesamtThreads ? aktiv / gesamtThreads * 100 : 0, `${aktiv}`, `${aktiv} von ${gesamtThreads} aktiv`, [`${wartend.length} warten auf dich`], ''),
+      kpi(z.gesamt ? z.fertig / z.gesamt * 100 : 0, z.gesamt ? `${z.fertig}/${z.gesamt}` : '–', `${z.fertig} Issues erledigt`, z.gesamt ? [`${z.dran} in Arbeit · ${z.offen} offen`] : ['noch nichts gemeldet'], ''),
+      limitKachel(fr.limit5, '5-Stunden-Limit', fr.limit5Ende, 'l5', false),
+      limitKachel(fr.limit7, 'Wochenlimit', fr.limit7Ende, 'l7', true))
 
     $('abweichung').hidden = abw.length === 0 && !autoProjekt
     $('abweichung-text').replaceChildren(el('b', { text: abw.length === 1 ? '1 Thread' : `${abw.length} Threads` }), (abw.length === 1 ? ' arbeitet' : ' arbeiten') + ' mit einem anderen Modell oder Effort als empfohlen.')
     $('alle').disabled = abw.length === 0
     $('auto-projekt').checked = autoProjekt
 
-    const tb = $('zeilen'); tb.replaceChildren()
-    if (threads.length === 0 && !(stand?.threads ?? []).length) tb.append(el('tr', {}, el('td', { colspan: '6', class: 'empty', text: 'Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.' })))
-    // Threads des Projekts, die sich (noch) nicht gemeldet haben, als graue Zeilen mit ihrem Zustand.
-    const gemeldet = new Set(threads.map(t => t.id))
-    const ungemeldet = (stand?.threads ?? []).filter(t => t.id && !gemeldet.has(t.id) && t.zustand !== 'done')
-    for (const t of ungemeldet) {
-      const z = ZUSTAND[t.zustand] ?? [t.zustand || 'unbekannt', 'p-ok']
-      tb.append(el('tr', { class: 'stale' },
-        el('td', { text: t.titel }),
-        el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }),
-        el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }),
-        el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }))))
+    // Braucht dich: wartend, fehlgeschlagen, Kontext fast voll
+    const dr = $('dringend'); dr.replaceChildren()
+    const dringend = []
+    for (const t of sThreads) if (t.zustand === 'blocked') dringend.push([t.id, t.titel, 'wartet auf dich', 'p-warn'])
+    for (const t of sThreads) if (t.zustand === 'failed') dringend.push([t.id, t.titel, 'fehlgeschlagen', 'p-bad'])
+    for (const t of threads) if (t.kontext != null && t.kontext >= 85) dringend.push([t.id, t.titel, `Kontext ${t.kontext} %`, 'p-bad'])
+    $('dringend-box').hidden = dringend.length === 0
+    for (const [id, titel, grund, kl] of dringend) {
+      const l = sicherUrl(threads.find(x => x.id === id)?.link)
+      const name = /^cmsg_/.test(titel ?? '') ? 'Unbenannter Thread' : titel
+      dr.append(el('li', {}, el('span', { class: 'pill ' + kl, text: grund }), l ? el('a', { href: l, target: '_blank', rel: 'noopener', text: name }) : el('span', { text: name })))
     }
-    for (const t of [...threads].sort((a, b) => String(a.titel).localeCompare(String(b.titel), 'de'))) {
-      const alt = jetzt - Date.parse(t.aktualisiert ?? 0) > 2 * 3600 * 1000
-      const link = sicherUrl(t.link)
-      const titel = /^cmsg_/.test(t.titel ?? '') ? ((stand?.threads ?? []).find(x => x.id === t.id)?.titel || 'Unbenannter Thread') : t.titel
-      const name = link ? el('a', { class: 'tname', href: link, target: '_blank', rel: 'noopener', text: titel }) : el('span', { class: 'tname', text: titel })
-      const iss = el('div', { class: 'issue-list' }, t.meilenstein ? el('span', { class: 'ms muted', text: t.meilenstein }) : null, ...(t.issues ?? []).filter(i => i.stand !== 'offen').map(i => { const a = issueLink(i); a.title = a.textContent; return a }))
-      const offen = (t.issues ?? []).filter(i => i.stand === 'offen').length
-      if (offen) iss.append(el('span', { class: 'muted', text: `noch ${offen} offen` }))
-      const emp = el('div', { class: 'row-actions' })
-      if (!t.empfehlung) emp.append(el('span', { class: 'muted', text: '–' }))
-      else if (!t.weichtAb) emp.append(el('span', { text: 'passt' }))
-      else if (anfragen.has(t.id)) emp.append(el('span', { text: t.empfehlung.name }), el('span', { class: 'pill p-warn', text: 'wird umgestellt' }))
-      else emp.append(el('span', { text: t.empfehlung.name }), el('button', { class: 'btn sm', type: 'button', text: 'Übernehmen', onclick: () => anfragen_senden([t.id]) }))
-      if (t.kontext != null && t.kontext >= 85) emp.append(el('span', { class: 'pill p-bad', text: 'Übergabe schreiben' }))
-      const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
-      tb.append(el('tr', { class: alt ? 'stale' : '' },
-        el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null),
-        el('td', {}, iss),
-        el('td', {}, el('div', { class: 'nw', text: t.modellName ?? '?' }), el('div', { class: 'muted nw', text: 'Effort ' + (t.effortName ?? '?') })),
-        el('td', {}, t.kontext != null ? el('div', { class: 'nw' }, bar(t.kontext), ` ${t.kontext} %`) : '–'),
-        el('td', {}, emp),
-        el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }))))
+
+    // Projektgruppen
+    const gruppen = new Map()
+    for (const t of threads) { const p = projektVon(t); if (!gruppen.has(p)) gruppen.set(p, []); gruppen.get(p).push(t) }
+    const sel = $('f-projekt'), gewaehlt = filterProjekt
+    sel.replaceChildren(el('option', { value: '', text: 'alle' }), ...[...gruppen.keys()].sort((a, b) => a.localeCompare(b, 'de')).map(p => el('option', { value: p, text: p })))
+    sel.value = gruppen.has(gewaehlt) ? gewaehlt : ''
+    const g = $('gruppen'); g.replaceChildren()
+    const gemeldet = new Set(threads.map(t => t.id))
+    const ungemeldet = sThreads.filter(t => t.id && !gemeldet.has(t.id) && t.zustand !== 'done')
+    if (gruppen.size === 0 && ungemeldet.length === 0) g.append(el('div', { class: 'empty box', text: 'Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.' }))
+    for (const [name, liste] of [...gruppen.entries()].sort((a, b) => a[0].localeCompare(b[0], 'de'))) {
+      if (sel.value && sel.value !== name) continue
+      const ist = issuesZaehlen(liste)
+      const sichtbar = liste.filter(t => zeigeAlt || (zustandVon(t.id) !== 'done' && jetzt - Date.parse(t.aktualisiert ?? 0) < 24 * STUNDE))
+      const ausgeblendet = liste.length - sichtbar.length
+      const kopf = el('header', {}, el('h3', { text: name }),
+        ist.gesamt ? segmente(ist.fertig, ist.dran, ist.gesamt) : null,
+        el('span', { class: 'muted nw', text: ist.gesamt ? `${ist.fertig}/${ist.gesamt} Issues · ${liste.length} Threads` : `${liste.length} Threads` }),
+        liste.some(t => zustandVon(t.id) === 'blocked') ? el('span', { class: 'pill p-warn', text: `${liste.filter(t => zustandVon(t.id) === 'blocked').length} warten` }) : null)
+      const zeilen = [...sichtbar].sort((a, b) => String(a.titel).localeCompare(String(b.titel), 'de')).map(t => threadZeile(t, jetzt, zustandVon, jetzt - Date.parse(t.aktualisiert ?? 0) > 2 * STUNDE))
+      g.append(el('div', { class: 'pgroup' }, kopf,
+        zeilen.length ? tabelle(zeilen) : el('div', { class: 'empty', text: 'Alle Threads dieses Projekts sind erledigt oder älter als ein Tag.' }),
+        ausgeblendet && zeilen.length ? el('div', { class: 'empty muted', text: `${ausgeblendet} erledigte oder ältere ausgeblendet` }) : null))
+    }
+    if (ungemeldet.length && !sel.value) {
+      const zeilen = ungemeldet.map(t => { const zz = ZUSTAND[t.zustand] ?? [t.zustand || 'unbekannt', 'p-ok']; return el('tr', { class: 'stale' }, el('td', { text: t.titel }), el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }), el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }), el('td', {}, el('span', { class: 'pill ' + zz[1], text: zz[0] }))) })
+      g.append(el('details', { class: 'pgroup' }, el('summary', { class: 'empty', text: `Noch nicht gemeldet (${ungemeldet.length})` }), tabelle(zeilen)))
+    }
+
+    // Meilensteine über alle Threads
+    const ms = new Map()
+    for (const t of threads) if (t.meilenstein) { const k = `${projektVon(t)} · ${t.meilenstein}`; if (!ms.has(k)) ms.set(k, []); ms.get(k).push(t) }
+    const mz = $('meilensteine'); mz.replaceChildren()
+    if (ms.size === 0) mz.append(el('span', { class: 'muted', text: 'Keine Angaben.' }))
+    for (const [name, liste] of [...ms.entries()].sort((a, b) => a[0].localeCompare(b[0], 'de'))) {
+      const c = issuesZaehlen(liste)
+      mz.append(el('div', { class: 'ms-row' }, el('span', { text: name }), c.gesamt ? segmente(c.fertig, c.dran, c.gesamt) : el('span', { class: 'muted', text: 'keine Issues gemeldet' }), el('span', { class: 'muted nw', text: c.gesamt ? `${c.fertig}/${c.gesamt} erledigt` : '' })))
     }
 
     const w = $('warten'); w.replaceChildren()
     if (wartend.length === 0) w.append(el('li', { class: 'muted', text: 'Nichts offen.' }))
     for (const t of wartend) {
-      const zeile = threads.find(x => x.id === t.id)
-      const link = sicherUrl(zeile?.link)
+      const link = sicherUrl(threads.find(x => x.id === t.id)?.link)
       w.append(el('li', {}, link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: t.titel }) : el('span', { text: t.titel })))
     }
 
     const p = $('prs'); p.replaceChildren()
-    const prs = stand?.prs ?? []
-    const offen = prs.filter(x => x.zustand === 'open' || x.zustand === 'draft')
+    const prs = standPrs()
+    const offenePrs = prs.filter(x => x.zustand === 'open' || x.zustand === 'draft')
     if (prs.length === 0) p.append(el('li', { class: 'muted', text: 'Keine Angaben.' }))
-    else if (offen.length === 0) p.append(el('li', {}, el('span', { class: 'pill p-ok', text: 'alles gemergt' }), el('span', { text: 'Deploy möglich' })))
-    for (const x of offen) {
+    else if (offenePrs.length === 0) p.append(el('li', {}, el('span', { class: 'pill p-ok', text: 'alles gemergt' }), el('span', { text: 'Deploy möglich' })))
+    for (const x of offenePrs) {
       const url = sicherUrl(x.url)
       const text = `#${x.nummer} ${x.titel ?? ''}`
       p.append(el('li', {}, el('span', { class: 'pill p-warn', text: x.zustand === 'draft' ? 'Entwurf' : 'offen' }), url ? el('a', { href: url, target: '_blank', rel: 'noopener', text }) : el('span', { text })))
     }
 
-    const k = $('kosten'); k.replaceChildren()
-    const mitKosten = threads.filter(t => typeof t.kosten === 'number').sort((a, b) => b.kosten - a.kosten)
-    if (mitKosten.length === 0) k.append(el('li', { class: 'muted', text: 'Keine Angaben.' }))
-    for (const t of mitKosten) k.append(el('li', {}, el('span', { text: t.titel }), el('span', { class: 'muted', text: `${t.kosten.toFixed(2).replace('.', ',')} $ · ${t.aufgabenart ?? 'ohne Art'}` })))
-    const summe = mitKosten.reduce((s, t) => s + t.kosten, 0)
-    if (mitKosten.length > 1) k.append(el('li', {}, el('b', { text: 'Zusammen' }), el('span', { text: `${summe.toFixed(2).replace('.', ',')} $` })))
+    // Verbrauch als Balken
+    const mitKosten = threads.filter(t => typeof t.kosten === 'number')
+    const summiere = schluessel => { const m = new Map(); for (const t of mitKosten) m.set(schluessel(t), (m.get(schluessel(t)) ?? 0) + t.kosten); return [...m].map(([name, wert]) => ({ name, wert })).sort((a, b) => b.wert - a.wert) }
+    balken(summiere(projektVon), $('kosten-projekt'))
+    balken(summiere(t => t.modellName ?? 'unbekannt'), $('kosten-modell'))
 
-    const zuletzt = [stand?.aktualisiert, ...threads.map(t => t.aktualisiert)].filter(Boolean).sort().pop()
+    verlaufZeichnen()
+    const zuletzt = [...standDocs.map(d => d.aktualisiert), ...threads.map(t => t.aktualisiert)].filter(Boolean).sort().pop()
     $('aktualisiert').textContent = zuletzt ? `Cockpit · aktualisiert ${zeit(zuletzt)}` : 'Cockpit · noch keine Meldung'
   }
 
   $('alle').addEventListener('click', () => anfragen_senden(threads.filter(t => t.weichtAb && !anfragen.has(t.id)).map(t => t.id)))
+  $('f-projekt').addEventListener('change', ev => { filterProjekt = ev.target.value; render() })
+  $('f-alt').addEventListener('change', ev => { zeigeAlt = ev.target.checked; render() })
   $('auto-projekt').addEventListener('change', async ev => {
     autoProjekt = ev.target.checked
     render()
@@ -272,9 +446,11 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     db.collection('threads').onSnapshot(s => { threads = s.docs.map(d => ({ id: d.id, ...d.data() })); render() }, fehler)
     db.collection('anfragen').onSnapshot(s => { anfragen = new Set(s.docs.map(d => d.id)); render() }, fehler)
     db.collection('projekt').onSnapshot(s => {
+      standDocs = []
       for (const d of s.docs) {
-        if (d.id === 'stand') stand = d.data()
+        if (d.id === 'stand' || d.id.startsWith('stand-')) standDocs.push(d.data())
         if (d.id === 'einstellungen') autoProjekt = !!d.data()?.automatik
+        if (d.id === 'verlauf') verlauf = d.data()?.proben ?? []
       }
       render()
     }, fehler)

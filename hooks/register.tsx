@@ -14,6 +14,7 @@ import {
   istEffort,
   standardEffort,
   modellName,
+  projektName,
   statuszeile,
   ueberGrenze,
   weichtAb,
@@ -52,7 +53,7 @@ let threadTitel: string | undefined
 let hatHearthbot: boolean | undefined
 let letzterNutzerText = ''
 let kontextWarnungGezeigt = false
-let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; kosten?: number } = {}
+let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; limit7Ende?: string; kosten?: number } = {}
 const titelCache = new Map<string, string>()
 
 // ---------------------------------------------------------------- Hilfen
@@ -175,6 +176,7 @@ async function nutzungLesen($: E$): Promise<void> {
       limit5: fuenf?.percentUsed,
       limit5Ende: fuenf?.resetsAt,
       limit7: sieben?.percentUsed,
+      limit7Ende: sieben?.resetsAt,
       kosten: u.cost?.usd,
     }
   } catch {
@@ -295,12 +297,16 @@ async function berichten($: E$): Promise<void> {
   const l = await lage($)
   const a = await read($, arbeitAtom)
   const t = await read($, threadAtom)
+  const repo = a.repo ?? a.issues.find(i => i.repo)?.repo ?? cfg.repo
+  const projekt = projektName(repo, cfg)
   const zeile = {
     id,
     titel: threadTitel ?? id,
     link: cfg.threadLink ? cfg.threadLink.replace('{thread}', id) : null,
     meilenstein: a.meilenstein ?? null,
     aufgabenart: a.art ?? null,
+    repo: repo ?? null,
+    projekt: projekt ?? null,
     issues: a.issues.map(i => ({ ...i, url: issueUrl(i) ?? null })),
     modell: l.modell ?? null,
     modellName: modellName(l.modell),
@@ -325,14 +331,30 @@ async function berichten($: E$): Promise<void> {
     repo?: string; number?: number; title?: string; state?: string; url?: string; session_id?: string
   }[]).map(p => ({ repo: p.repo, nummer: p.number, titel: p.title, zustand: p.state, url: p.url }))
   if (threads.length === 0 && prs.length === 0) return
-  await dbSetzen($, 'projekt', 'stand', {
+  // Ein Stand je Claude-Projekt, damit mehrere Projekte sich nicht überschreiben.
+  const schluessel = (projekt ?? 'allgemein').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'allgemein'
+  const jetzt = new Date().toISOString()
+  await dbSetzen($, 'projekt', `stand-${schluessel}`, {
     threads,
     prs,
     limit5: nutzung.limit5 ?? null,
     limit5Ende: nutzung.limit5Ende ?? null,
     limit7: nutzung.limit7 ?? null,
-    aktualisiert: new Date().toISOString(),
+    limit7Ende: nutzung.limit7Ende ?? null,
+    aktualisiert: jetzt,
   })
+  await verlaufErgaenzen($, jetzt)
+}
+
+/** Hängt alle zehn Minuten einen Messpunkt der Limits an (für Kurve und Prognose im Cockpit). */
+async function verlaufErgaenzen($: E$, jetzt: string): Promise<void> {
+  if (nutzung.limit5 === undefined && nutzung.limit7 === undefined) return
+  const alt = await dbHolen($, 'projekt', 'verlauf')
+  const proben = ((alt.data?.proben ?? []) as { t: string; l5?: number | null; l7?: number | null }[])
+  const letzte = proben[proben.length - 1]
+  if (letzte && Date.parse(jetzt) - Date.parse(letzte.t) < 10 * 60 * 1000) return
+  proben.push({ t: jetzt, l5: nutzung.limit5 ?? null, l7: nutzung.limit7 ?? null })
+  await dbSetzen($, 'projekt', 'verlauf', { proben: proben.slice(-200) })
 }
 
 // ---------------------------------------------------------------- Texte für das Modell
