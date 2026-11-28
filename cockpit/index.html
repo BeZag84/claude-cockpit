@@ -225,13 +225,13 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   const ZUSTAND = { working: ['arbeitet', 'p-ok'], blocked: ['wartet auf dich', 'p-warn'], review_ready: ['bereit zur Prüfung', 'p-warn'], done: ['fertig', 'p-ok'], failed: ['fehlgeschlagen', 'p-bad'], stopped: ['gestoppt', 'p-bad'] }
   const stufe = p => p >= 85 ? 'b' : p >= 70 ? 'w' : ''
 
-  let threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null, aufgabenDocs = new Map()
+  let prExtra = [], threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null, aufgabenDocs = new Map()
   let filterProjekt = '', zeigeAlt = false
 
   const nachAlter = () => [...standDocs].sort((a, b) => String(a.aktualisiert).localeCompare(String(b.aktualisiert)))
   // Mehrere Projektstände können denselben Thread führen; der jüngste Stand gewinnt.
   const standThreads = () => { const m = new Map(); for (const d of nachAlter()) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
-  const standPrs = () => { const m = new Map(); for (const d of nachAlter()) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
+  const standPrs = () => { const m = new Map(); for (const d of nachAlter()) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); for (const p of prExtra) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
   // Neuester PR, den ein Thread geöffnet hat (offene vor gemergten).
   const prVonThread = id => { const l = standPrs().filter(p => p.thread === id); return l.find(p => p.zustand === 'open' || p.zustand === 'draft') ?? l.sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0))[0] }
   const PRZ = { open: ['offen', 'p-warn'], draft: ['Entwurf', 'p-warn'], merged: ['gemergt', 'p-ok'], closed: ['geschlossen', 'p-bad'] }
@@ -271,6 +271,8 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   }
   const STAND_ZEICHEN = { fertig: '✓', dran: '✱', offen: '○' }
   const QUELLE = { checkliste: 'Checkliste', todo: 'To-do-Liste', tasks: 'Aufgabenliste' }
+  // Geöffnete Aufgabenlisten merken, damit sie beim Neuzeichnen offen bleiben.
+  const offeneAufgaben = new Set()
   function aufgabenZelle(id) {
     const a = aufgabenVon(id)
     const punkte = a?.punkte ?? []
@@ -287,7 +289,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     return el('div', { class: 'aufg' },
       el('div', { class: 'kopf' }, segmente(f, d, punkte.length), el('span', { class: 'nw muted', text: `${f}/${punkte.length}` })),
       jetzt ? el('div', { class: 'jetzt', title: jetzt.text, text: (jetzt.stand === 'dran' ? '✱ ' : 'als Nächstes: ') + jetzt.text }) : el('div', { class: 'jetzt muted', text: 'alles erledigt' }),
-      el('details', {}, el('summary', { text: `${f} fertig · ${d} dran · ${punkte.length - f - d} offen` }), a.titel ? el('div', { class: 'q', text: a.titel }) : null, liste, el('div', { class: 'q', text: quelle })))
+      el('details', { ...(offeneAufgaben.has(id) ? { open: '' } : {}), ontoggle: ev => { ev.target.open ? offeneAufgaben.add(id) : offeneAufgaben.delete(id) } }, el('summary', { text: `${f} fertig · ${d} dran · ${punkte.length - f - d} offen` }), a.titel ? el('div', { class: 'q', text: a.titel }) : null, liste, el('div', { class: 'q', text: quelle })))
   }
   function aufgabenZaehlen(ids) {
     let fertig = 0, dran = 0, gesamt = 0, mit = 0
@@ -608,6 +610,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
       standDocs = []
       for (const d of s.docs) {
         if (d.id === 'stand' || d.id.startsWith('stand-')) standDocs.push({ ...d.data(), _doc: d.id })
+        if (d.id === 'pr-extra') prExtra = Date.now() - Date.parse(d.data()?.aktualisiert ?? 0) < 12 * 3600e3 ? (d.data()?.prs ?? []) : []
         if (d.id === 'einstellungen') autoProjekt = !!d.data()?.automatik
         if (d.id === 'verlauf') verlauf = d.data()?.proben ?? []
       }
