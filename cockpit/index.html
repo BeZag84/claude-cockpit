@@ -11,12 +11,32 @@
   --f-body:"IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --f-mono:"IBM Plex Mono", ui-monospace, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+@media (prefers-color-scheme: dark){:root:not([data-theme]){
   --bg:#121715; --surface:#1a201e; --ink:#e6ece9; --muted:#9aa8a1; --line:#2c3532;
   --accent:#6fc2a7; --accent-soft:#1f322c; --warn:#e3a23c; --warn-soft:#33281a; --bad:#ec7d73; --bad-soft:#3a2220; --ok:#6cc58f; --chip:#242c29; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#121715; --surface:#1a201e; --ink:#e6ece9; --muted:#9aa8a1; --line:#2c3532;
   --accent:#6fc2a7; --accent-soft:#1f322c; --warn:#e3a23c; --warn-soft:#33281a; --bad:#ec7d73; --bad-soft:#3a2220; --ok:#6cc58f; --chip:#242c29; color-scheme:dark}
+
+/* Weitere Themes: nur Farben, Layout bleibt gleich. "auto" folgt dem System (Hell/Dunkel oben). */
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="creme"]{
+  --bg:#f6efe1; --surface:#fffaf0; --ink:#2e261b; --muted:#6f6249; --line:#e3d7bd;
+  --accent:#8a5a1f; --accent-soft:#f1e3c8; --warn:#a85f00; --warn-soft:#f8e6c4; --bad:#a8382c; --bad-soft:#f6ddd5; --ok:#4c7a35; --chip:#efe5cf; color-scheme:light}
+:root[data-theme="mitternacht"]{
+  --bg:#0e1424; --surface:#151d33; --ink:#e4e9f6; --muted:#97a3c2; --line:#26304d;
+  --accent:#7fa8ff; --accent-soft:#1c2a4d; --warn:#f0b45a; --warn-soft:#352b17; --bad:#ff8b85; --bad-soft:#3b2025; --ok:#74d39b; --chip:#1c2540; color-scheme:dark}
+:root[data-theme="wald"]{
+  --bg:#e9efe6; --surface:#f6faf3; --ink:#17261c; --muted:#506555; --line:#cddbca;
+  --accent:#2c6a3f; --accent-soft:#d9e9d6; --warn:#a1630a; --warn-soft:#f3e4c3; --bad:#a73a30; --bad-soft:#f3d9d4; --ok:#2c7a46; --chip:#dde8da; color-scheme:light}
+:root[data-theme="kontrast"]{
+  --bg:#000000; --surface:#0b0b0b; --ink:#ffffff; --muted:#d0d0d0; --line:#8a8a8a;
+  --accent:#ffd400; --accent-soft:#2b2500; --warn:#ffb000; --warn-soft:#2b1d00; --bad:#ff6b5e; --bad-soft:#380d09; --ok:#4cf08a; --chip:#1a1a1a; color-scheme:dark}
+.themes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.themes .lbl{font:500 .72rem var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.themes button{display:inline-flex;align-items:center;gap:6px;font:500 .78rem var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:4px 10px 4px 6px;cursor:pointer}
+.themes button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.themes .dot{width:14px;height:14px;border-radius:50%;border:1px solid var(--line)}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
 .wrap{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
@@ -130,6 +150,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     <span class="eyebrow" id="aktualisiert">Cockpit · lädt …</span>
     <h1>Thread-Cockpit</h1>
     <p class="lead">Woran jeder Thread arbeitet, mit welchem Modell, wie voll sein Kontext ist und was er stattdessen nehmen sollte. Jeder Thread trägt sich nach jeder Runde selbst ein.</p>
+  <div class="themes" id="themes" role="group" aria-label="Farbschema"></div>
   </header>
 
   <div class="kpis" id="kpis"></div>
@@ -322,6 +343,33 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     }
     ziel.append(svg, el('div', { class: 'legend' }, el('span', { text: '— 5-Stunden-Limit' }), el('span', { text: '- - Wochenlimit' }), el('span', { text: `${tagZeit(pr[0].t)} bis ${zeit(t1)}` })))
   }
+
+
+  // Farbschema: Auswahl pro Browser merken (localStorage kann fehlen, dann gilt "auto").
+  const THEMES = [
+    ['auto', 'Auto', 'linear-gradient(90deg,#f5f6f4 50%,#121715 50%)'],
+    ['light', 'Hell', '#f5f6f4'],
+    ['creme', 'Creme', '#f6efe1'],
+    ['wald', 'Wald', '#e9efe6'],
+    ['dark', 'Dunkel', '#121715'],
+    ['mitternacht', 'Mitternacht', '#0e1424'],
+    ['kontrast', 'Kontrast', 'linear-gradient(90deg,#000 50%,#ffd400 50%)'],
+  ]
+  const setTheme = t => {
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme')
+    else document.documentElement.setAttribute('data-theme', t)
+    try { localStorage.setItem('cockpit-theme', t) } catch (e) {}
+    $('themes').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)))
+  }
+  let theme = 'auto'
+  try { theme = localStorage.getItem('cockpit-theme') || 'auto' } catch (e) {}
+  if (!THEMES.some(x => x[0] === theme)) theme = 'auto'
+  $('themes').append(el('span', { class: 'lbl', text: 'Farbschema' }))
+  for (const [id, name, bg] of THEMES) {
+    $('themes').append(el('button', { type: 'button', 'data-t': id, 'aria-pressed': 'false', onclick: () => setTheme(id) },
+      el('span', { class: 'dot', style: `background:${bg}` }), name))
+  }
+  setTheme(theme)
 
   function render() {
     const jetzt = Date.now()

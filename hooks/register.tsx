@@ -191,7 +191,10 @@ async function aktuellesModell($: E$): Promise<string | undefined> {
 
 async function vorschlag($: E$): Promise<Vorschlag | undefined> {
   const a = await read($, arbeitAtom)
-  return empfehlen(wirksameArt(a.art, a.issues), cfg, nutzung.limit5)
+  return empfehlen(wirksameArt(a.art, a.issues), cfg, nutzung.limit5, {
+    kontext: nutzung.kontext,
+    aktuell: familieVon(await aktuellesModell($)),
+  })
 }
 
 async function automatikAn($: E$): Promise<boolean> {
@@ -208,7 +211,7 @@ async function lage($: E$): Promise<Lage> {
     modell: await aktuellesModell($),
     effort: schritt.effort ?? standardEffort(await aktuellesModell($)),
     kontextProzent: nutzung.kontext,
-    empfehlung: empfehlen(wirksameArt(a.art, a.issues), cfg, nutzung.limit5),
+    empfehlung: await vorschlag($),
     automatik: t.automatik ?? cfg.automatik,
     umgestellt: t.umgestellt,
   }

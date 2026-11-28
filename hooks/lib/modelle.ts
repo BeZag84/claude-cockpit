@@ -56,13 +56,18 @@ export const STANDARD: Einstellungen = {
     konzept: { familie: 'opus', effort: 'high', grund: 'Konzept und Entwurf brauchen Überblick' },
     issues: { familie: 'opus', effort: 'high', grund: 'Issues schreiben legt die Qualität fest' },
     fehlersuche: { familie: 'opus', effort: 'high', grund: 'Fehlersuche braucht Tiefe' },
-    umsetzung: { familie: 'sonnet', effort: 'medium', grund: 'Kleines bis mittleres Issue nach freigegebenem Entwurf' },
+    umsetzung: { familie: 'sonnet', effort: 'medium', grund: 'Kleines bis mittleres Issue nach freigegebenem Entwurf (bei Unsicherheit /advisor opus)' },
     umbau: { familie: 'opus', effort: 'medium', grund: 'Großer Umbau über viele Dateien' },
     korrektur: { familie: 'sonnet', effort: 'low', grund: 'Kleine Korrektur' },
     doku: { familie: 'sonnet', effort: 'low', grund: 'Doku nachziehen' },
-    ci: { familie: 'haiku', effort: 'low', grund: 'Nur nachsehen' },
+    ci: { familie: 'sonnet', effort: 'low', grund: 'CI nachsehen und bei Bedarf beheben' },
   },
 }
+
+/** Ab dieser Auslastung des 5-Stunden-Limits wird auch der Effort gesenkt. */
+export const LIMIT_SEHR_KNAPP = 95
+/** Ab diesem Kontext-Füllstand lohnt ein Wechsel auf ein kleineres Modell nicht mehr. */
+export const KONTEXT_KEIN_WECHSEL = 60
 
 const RANG: Record<Familie, number> = { haiku: 0, sonnet: 1, opus: 2, fable: 3 }
 const FAMILIEN: readonly Familie[] = ['haiku', 'sonnet', 'opus', 'fable']
@@ -131,6 +136,7 @@ export function empfehlen(
   art: Aufgabenart | undefined,
   cfg: Einstellungen,
   limitProzent: number | undefined,
+  umfeld: { kontext?: number; aktuell?: Familie } = {},
 ): Vorschlag | undefined {
   if (art === undefined) return undefined
   const regel = cfg.regeln[art]
@@ -148,6 +154,21 @@ export function empfehlen(
     } else {
       grund += `, Limit knapp (${limitProzent} %)`
     }
+    // Fast am Limit: Effort eine Stufe tiefer, aber nie unter „mittel“ und nie unter die Tabelle.
+    if (limitProzent >= LIMIT_SEHR_KNAPP && effort === 'high') {
+      effort = 'medium'
+      grund += ', Effort gesenkt'
+    }
+  }
+  // Voller Kontext: Ein Wechsel auf ein kleineres Modell liest den ganzen Verlauf neu
+  // (Cache weg) und kostet oft mehr, als er spart. Dann nur den Effort anpassen.
+  const aktuell = umfeld.aktuell
+  if (
+    aktuell !== undefined && umfeld.kontext !== undefined && umfeld.kontext >= KONTEXT_KEIN_WECHSEL &&
+    RANG[aktuell] > RANG[familie] && RANG[aktuell] <= RANG[cfg.maxModell]
+  ) {
+    familie = aktuell
+    grund += ', Modell bleibt (Kontext schon voll, Wechsel lohnt nicht)'
   }
   return { familie, effort, grund }
 }
