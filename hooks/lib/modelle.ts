@@ -141,12 +141,12 @@ export function empfehlen(
     grund += `, gedeckelt auf ${familieName(familie)}`
   }
   if (limitProzent !== undefined && limitProzent >= cfg.limitSchwelle) {
-    const kleiner = FAMILIEN[Math.max(0, RANG[familie] - 1)] ?? familie
-    const weniger = EFFORTS[Math.max(0, EFFORTS.indexOf(effort) - 1)] ?? effort
-    if (kleiner !== familie || weniger !== effort) {
-      familie = kleiner
-      effort = weniger
+    // Bei knappem Limit nur Opus auf Sonnet senken; der Effort bleibt, Haiku nur laut Tabelle.
+    if (familie === 'opus' || familie === 'fable') {
+      familie = 'sonnet'
       grund += `, sparsamer wegen 5-Stunden-Limit (${limitProzent} %)`
+    } else {
+      grund += `, Limit knapp (${limitProzent} %)`
     }
   }
   return { familie, effort, grund }
