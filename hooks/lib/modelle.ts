@@ -41,6 +41,8 @@ export type Einstellungen = {
   threadLink?: string
   /** Standard-Repository „owner/name“ für Issue-Links. */
   repo?: string
+  /** Anzeigename je Repository, z. B. { "BeZag84/heimatkulisse": "Heimatkulisse" }. */
+  projekte?: Record<string, string>
 }
 
 export const STANDARD: Einstellungen = {
@@ -225,4 +227,26 @@ export function statuszeile(l: Lage, cfg: Einstellungen): string {
   }
   if (l.automatik) teile.push('Automatik an')
   return teile.join(' · ')
+}
+
+/** Anzeigename des Projekts: Eintrag in den Einstellungen, sonst der Repository-Name. */
+export function projektName(repo: string | undefined, cfg: Pick<Einstellungen, 'projekte'>): string | undefined {
+  if (!repo) return undefined
+  const eigener = cfg.projekte?.[repo] ?? Object.entries(cfg.projekte ?? {}).find(([k]) => k.toLowerCase() === repo.toLowerCase())?.[1]
+  return eigener ?? repo.split('/').pop() ?? repo
+}
+
+/** Wann ein Limit bei gleichbleibendem Tempo erreicht ist (Millisekunden seit 1970), sonst undefined. */
+export function limitPrognose(
+  proben: readonly { t: number; p: number }[],
+  jetzt: number,
+): number | undefined {
+  if (proben.length < 2) return undefined
+  const a = proben[0]
+  const b = proben[proben.length - 1]
+  const dt = b.t - a.t
+  const dp = b.p - a.p
+  if (dt <= 0 || dp <= 0 || b.p >= 100) return undefined
+  const ms = ((100 - b.p) / dp) * dt
+  return Math.max(jetzt, b.t) + ms
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { STANDARD, empfehlen, standardEffort, wirksameArt, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
+import { STANDARD, empfehlen, limitPrognose, projektName, standardEffort, wirksameArt, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
 
 test('Umsetzung empfiehlt Sonnet mittel, Recherche Opus hoch', () => {
   expect(empfehlen('umsetzung', STANDARD, undefined)?.familie).toBe('sonnet')
@@ -61,4 +61,18 @@ test('Melderunde „ci“ zählt nicht, solange Issues dran sind', () => {
   expect(wirksameArt('ci', dran)).toBe('umsetzung')
   expect(wirksameArt('ci', [])).toBe('ci')
   expect(wirksameArt('recherche', dran)).toBe('recherche')
+})
+
+test('Projektname: Einstellung, sonst Repository-Name', () => {
+  const cfg = { projekte: { 'BeZag84/heimatkulisse': 'Heimatkulisse' } }
+  expect(projektName('bezag84/HeimatKulisse', cfg)).toBe('Heimatkulisse')
+  expect(projektName('BeZag84/pfotenbegleiter', cfg)).toBe('pfotenbegleiter')
+  expect(projektName(undefined, cfg)).toBeUndefined()
+})
+
+test('Limit-Prognose aus dem Anstieg', () => {
+  const h = 3600_000
+  expect(limitPrognose([{ t: 0, p: 20 }, { t: h, p: 40 }], h)).toBe(h + 3 * h)
+  expect(limitPrognose([{ t: 0, p: 40 }, { t: h, p: 40 }], h)).toBeUndefined()
+  expect(limitPrognose([{ t: 0, p: 40 }], h)).toBeUndefined()
 })
