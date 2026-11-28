@@ -228,8 +228,10 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   let threads = [], standDocs = [], verlauf = [], anfragen = new Set(), autoProjekt = false, db = null, aufgabenDocs = new Map()
   let filterProjekt = '', zeigeAlt = false
 
-  const standThreads = () => { const m = new Map(); for (const d of standDocs) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
-  const standPrs = () => { const m = new Map(); for (const d of standDocs) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
+  const nachAlter = () => [...standDocs].sort((a, b) => String(a.aktualisiert).localeCompare(String(b.aktualisiert)))
+  // Mehrere Projektstände können denselben Thread führen; der jüngste Stand gewinnt.
+  const standThreads = () => { const m = new Map(); for (const d of nachAlter()) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
+  const standPrs = () => { const m = new Map(); for (const d of nachAlter()) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
   // Neuester PR, den ein Thread geöffnet hat (offene vor gemergten).
   const prVonThread = id => { const l = standPrs().filter(p => p.thread === id); return l.find(p => p.zustand === 'open' || p.zustand === 'draft') ?? l.sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0))[0] }
   const PRZ = { open: ['offen', 'p-warn'], draft: ['Entwurf', 'p-warn'], merged: ['gemergt', 'p-ok'], closed: ['geschlossen', 'p-bad'] }
@@ -358,10 +360,24 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
   // Projekt eines Threads: gemeldeter Name, Repo, sonst das Projekt, in dessen Projektstand er steht.
   function projektAusStand(id) {
-    for (const d of standDocs) if ((d.threads ?? []).some(t => t.id === id) && d._doc && d._doc.startsWith('stand-')) return d._doc.slice(6).split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+    for (const d of nachAlter().reverse()) {
+      if (!(d.threads ?? []).some(t => t.id === id) || !d._doc || !d._doc.startsWith('stand-')) continue
+      // Häufigster Repo-Name der PRs dieses Standes, sonst der Name des Stands.
+      const z = new Map(); for (const p of d.prs ?? []) { const n = (p.repo ?? '').split('/').pop(); if (n) z.set(n, (z.get(n) ?? 0) + 1) }
+      const top = [...z.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+      if (top && d._doc === 'stand-allgemein') return top.charAt(0).toUpperCase() + top.slice(1)
+      return d._doc.slice(6).split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+    }
     return null
   }
-  function projektVon(t) { return t.projekt || (t.repo ? t.repo.split('/').pop() : null) || projektAusStand(t.id) || 'Ohne Projekt' }
+  // Gleiche Projekte mit anderer Schreibweise (Claude Cockpit, claude-cockpit) werden zusammengelegt.
+  const projektNamen = new Map()
+  function projektVon(t) {
+    const roh = t.projekt || (t.repo ? t.repo.split('/').pop() : null) || projektAusStand(t.id) || 'Ohne Projekt'
+    const k = roh.toLowerCase().replace(/[^a-z0-9]+/g, '')
+    if (!projektNamen.has(k)) projektNamen.set(k, roh)
+    return projektNamen.get(k)
+  }
 
   function threadZeile(t, jetzt, zustandVon, alt) {
     const link = threadLinkVon(t.id)
