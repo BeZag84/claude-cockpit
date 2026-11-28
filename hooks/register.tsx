@@ -89,6 +89,12 @@ let letzterAbgleich = 0
 let cockpitGesucht = false
 /** Wie diese Runde endet: erledigt (Thread aufgelöst), wartet (Entscheidungskarte) oder offen. */
 let rundenEnde: 'done' | 'blocked' | 'working' | undefined
+/** Läuft gerade eine Runde dieses Threads? Dann gilt er im Cockpit als „arbeitet“, auch mitten in der Runde. */
+let runde = false
+let letzteMeldung = 0
+let meldungLaeuft = false
+let meldungNochmal: false | 'normal' | 'ende' = false
+let meldungFehler = 0
 let modVersion: string | undefined
 
 // ---------------------------------------------------------------- Hilfen
@@ -367,7 +373,7 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   const id = (await threadErmitteln($)) ?? 'sitzung'
   // list_threads sieht diesen Thread noch „working“, solange seine Runde läuft. Am Rundenende
   // trägt er selbst ein, wie es weitergeht; sonst bliebe „arbeitet“ stehen, bis ein anderer Thread meldet.
-  const eigenerZustand = rundeVorbei ? eigenerZustandNachRunde(rundenEnde) : undefined
+  const eigenerZustand = rundeVorbei ? eigenerZustandNachRunde(rundenEnde) : runde ? ('working' as const) : undefined
   const threads = (await projektThreads($)).map(x => (x.id === id && eigenerZustand ? { ...x, zustand: eigenerZustand } : x))
   threadTitel = threads.find(t => t.id === id)?.titel || threadTitel
   const l = await lage($)
@@ -478,7 +484,7 @@ async function prsMitCi($: E$, threads: ProjektThread[]): Promise<PrZeile[]> {
       const r = await $.mcp.call('github', 'actions_list', {
         method: 'list_workflow_runs', owner, repo, perPage: 30, workflow_runs_filter: { branch: p.branch },
       })
-      p.ci = ciAusLaeufen(mcpText(r))
+      p.ci = { ...ciAusLaeufen(mcpText(r)), geprueft: new Date().toISOString() }
       ciMerker.set(p.url ?? '', { zeit: Date.now(), ci: p.ci })
     } catch {
       p.ci = null
@@ -486,6 +492,34 @@ async function prsMitCi($: E$, threads: ProjektThread[]): Promise<PrZeile[]> {
   }
   // Offene zuerst, dann die zuletzt gemergten; mehr braucht die Kachel nicht.
   return [...offen, ...prs.filter(p => !offen.includes(p)).slice(0, 15)]
+}
+
+/**
+ * Meldet höchstens alle `mindestens` Sekunden und fasst gleichzeitige Anstöße zusammen. Schlägt eine Meldung
+ * fehl, wird sie beim nächsten Anstoß (Werkzeugaufruf, Listenänderung, nächste Runde) ohne Wartezeit wiederholt.
+ */
+async function meldenGedrosselt($: E$, mindestens = 15, rundeVorbei = false): Promise<void> {
+  if (meldungLaeuft) {
+    // Das Rundenende darf nicht verloren gehen, auch wenn gerade eine andere Meldung läuft.
+    meldungNochmal = rundeVorbei || meldungNochmal === 'ende' ? 'ende' : 'normal'
+    return
+  }
+  if (!rundeVorbei && meldungFehler === 0 && Date.now() - letzteMeldung < mindestens * 1000) return
+  meldungLaeuft = true
+  try {
+    await berichten($, rundeVorbei)
+    meldungFehler = 0
+  } catch {
+    meldungFehler++
+  } finally {
+    letzteMeldung = Date.now()
+    meldungLaeuft = false
+  }
+  if (meldungNochmal) {
+    const ende = meldungNochmal === 'ende'
+    meldungNochmal = false
+    await meldenGedrosselt($, ende ? 0 : 2, ende).catch(() => undefined)
+  }
 }
 
 // ---------------------------------------------------------------- Aufgabenlisten
@@ -721,6 +755,9 @@ export const register: Register = on => {
       await cockpitWuenscheAnwenden($).catch(() => undefined)
       await eigeneAufgabenNachladen($).catch(() => undefined)
       rundenEnde = undefined
+      runde = true
+      // Gleich beim Start melden: arbeitet, Modell, Effort, Kontext.
+      void meldenGedrosselt($, 0).catch(() => undefined)
     }
     return next(e)
   })
@@ -739,6 +776,7 @@ export const register: Register = on => {
       schritt = { modell, effort: ersatz.effort as Effort }
       return yield* next({ ...e, model: modell, effort: ersatz.effort as Effort })
     }
+    if (schritt && (schritt.modell !== e.model || schritt.effort !== e.effort)) void meldenGedrosselt($, 0).catch(() => undefined)
     schritt = { modell: e.model, effort: e.effort }
     return yield* next(e)
   })
@@ -758,7 +796,8 @@ export const register: Register = on => {
       if ((nutzung.kontext ?? 0) >= cfg.kontextRot) kontextWarnungGezeigt = true
       await nutzungLesen($)
       $.ui.status(await statusZeileKurz($))
-      await berichten($, true).catch(() => undefined)
+      runde = false
+      await meldenGedrosselt($, 0, true).catch(() => undefined)
     }
     return r
   })
@@ -825,6 +864,7 @@ export const register: Register = on => {
       const c = checklisteLesen(text)
       if (c.punkte.length) {
         await update($, aufgabenAtom, x => ({ ...x, liste: { quelle: 'checkliste' as const, titel: c.titel, punkte: c.punkte, geaendert: new Date().toISOString() } }))
+        void meldenGedrosselt($, 10).catch(() => undefined)
       }
     }
     return r
@@ -835,6 +875,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && !('deny' in r && r.deny !== undefined)) {
       const punkte = todosLesen(e.todos)
       await update($, aufgabenAtom, x => ({ ...x, liste: { quelle: 'todo' as const, punkte, geaendert: new Date().toISOString() } }))
+      void meldenGedrosselt($, 10).catch(() => undefined)
     }
     return r
   }).catch(($, e, next) => next(e))
@@ -844,6 +885,7 @@ export const register: Register = on => {
     if ('deny' in r && r.deny !== undefined) return r
     const id = taskIdAusErgebnis(r.result) ?? taskIdAusErgebnis(r.text)
     if (id) await update($, aufgabenAtom, x => tasksSetzen(x, taskAnlegen(x.tasks, id, e.subject)))
+    void meldenGedrosselt($, 10).catch(() => undefined)
     return r
   }).catch(($, e, next) => next(e))
 
@@ -851,6 +893,21 @@ export const register: Register = on => {
     const r = await next(e)
     if ('deny' in r && r.deny !== undefined) return r
     await update($, aufgabenAtom, x => tasksSetzen(x, taskAendern(x.tasks, e.taskId, { status: e.status, subject: e.subject })))
+    void meldenGedrosselt($, 10).catch(() => undefined)
+    return r
+  }).catch(($, e, next) => next(e))
+
+  // Modell-/Effortwechsel, neue oder gemergte PRs: sofort melden, nicht erst am Rundenende.
+  on('tool.call', { tool: /^(mcp__hearthbot__switch_model|mcp__hearthbot__set_effort_level|mcp__github__(create|merge|update)_pull_request|mcp__github__enable_pr_auto_merge)$/ }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId === undefined && !('deny' in r && r.deny !== undefined)) void meldenGedrosselt($, 0).catch(() => undefined)
+    return r
+  }).catch(($, e, next) => next(e))
+
+  // Mitten in einer langen Runde regelmäßig melden (Kontext, PR und CI), auch ohne Listen- oder Modellwechsel.
+  on('tool.call', { tool: /^(Bash|Edit|Write)$/ }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId === undefined && runde) void meldenGedrosselt($, 120).catch(() => undefined)
     return r
   }).catch(($, e, next) => next(e))
 
