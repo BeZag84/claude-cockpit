@@ -561,7 +561,8 @@ export const register: Register = on => {
       issues?: { nummer: number; stand: Issue['stand']; repo?: string }[]
     }
     const art = (AUFGABENARTEN as readonly string[]).includes(x.aufgabenart ?? '') ? (x.aufgabenart as Aufgabenart) : undefined
-    const repo = x.repo ?? cfg.repo
+    const vorher = await read($, arbeitAtom)
+    const repo = x.repo ?? vorher.repo ?? cfg.repo
     const issues: Issue[] = []
     for (const i of x.issues ?? []) {
       const r = i.repo ?? repo
