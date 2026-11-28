@@ -227,6 +227,8 @@ export type CiStand = {
   /** Wiederholung des letzten Laufs (run_attempt), 1 = erster Versuch */
   versuch: number
   url?: string
+  /** Wann der Stand von GitHub gelesen wurde (ISO), damit die Seite veraltete Stände erkennt. */
+  geprueft?: string
 }
 
 type Lauf = { head_sha?: string; status?: string; conclusion?: string | null; run_attempt?: number; created_at?: string; html_url?: string }

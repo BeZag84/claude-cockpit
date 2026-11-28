@@ -242,7 +242,9 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const versuch = ci.versuch > 1 ? ` · Versuch ${ci.versuch}` : ''
     const [text, klasse] = ci.zustand === 'laeuft' ? ['CI läuft', 'p-warn'] : ci.zustand === 'gruen' ? ['CI grün', 'p-ok'] : ['CI rot', 'p-bad']
     const url = sicherUrl(ci.url)
-    const pill = el('span', { class: 'pill ' + klasse, style: 'white-space:normal;border-radius:10px', text: text + runde + versuch, title: `${ci.lauf}. CI-Runde auf diesem Branch` + (ci.versuch > 1 ? `, ${ci.versuch}. Versuch` : '') })
+    const alter = ci.geprueft ? (Date.now() - Date.parse(ci.geprueft)) / 60000 : 0
+    const veraltet = alter > 15 ? ` · Stand vor ${alter < 90 ? Math.round(alter) + ' Min.' : Math.round(alter / 60) + ' Std.'}` : ''
+    const pill = el('span', { class: 'pill ' + klasse, style: 'white-space:normal;border-radius:10px' + (veraltet ? ';opacity:.6' : ''), text: text + runde + versuch + veraltet, title: `${ci.lauf}. CI-Runde auf diesem Branch` + (ci.versuch > 1 ? `, ${ci.versuch}. Versuch` : '') })
     return url ? el('a', { href: url, target: '_blank', rel: 'noopener', style: 'text-decoration:none' }, pill) : pill
   }
   function prZeile(pr) {
@@ -474,8 +476,12 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const zustandVon = id => sThreads.find(t => t.id === id)?.zustand ?? threads.find(t => t.id === id)?.zustand ?? undefined
     const abw = threads.filter(t => t.weichtAb && !anfragen.has(t.id))
     const wartend = sThreads.filter(t => t.zustand === 'blocked')
-    const gesamtThreads = sThreads.length || threads.length
-    const aktiv = sThreads.filter(t => t.zustand === 'working').length || (sThreads.length ? 0 : threads.length)
+    // „Aktiv“ zählt nur Threads, die nicht erledigt sind. Der Projektstand führt auch alle erledigten Threads der Vergangenheit.
+    const offeneThreads = sThreads.length ? sThreads.filter(t => t.zustand !== 'done') : threads
+    const gesamtThreads = offeneThreads.length
+    const erledigteThreads = sThreads.length - (sThreads.length ? gesamtThreads : 0)
+    const aktiv = sThreads.length ? sThreads.filter(t => t.zustand === 'working').length : threads.length
+    const bereit = sThreads.filter(t => t.zustand === 'review_ready').length
     const z = issuesZaehlen(threads)
     const offeneIds = [...new Set([...threads.map(t => t.id), ...sThreads.filter(t => t.zustand !== 'done').map(t => t.id)])].filter(id => zustandVon(id) !== 'done')
     const az = aufgabenZaehlen(offeneIds)
@@ -483,7 +489,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
     // Kennzahlen mit Fortschrittsringen
     const kp = $('kpis'); kp.replaceChildren(
-      kpi(gesamtThreads ? aktiv / gesamtThreads * 100 : 0, `${aktiv}`, `${aktiv} von ${gesamtThreads} aktiv`, [`${wartend.length} warten auf dich`], ''),
+      kpi(gesamtThreads ? aktiv / gesamtThreads * 100 : 0, `${aktiv}`, `${aktiv} von ${gesamtThreads} offenen arbeiten`, [`${wartend.length} warten auf dich · ${bereit} zur Prüfung`, `${erledigteThreads} erledigte nicht mitgezählt`], ''),
       kpi(z.gesamt ? z.fertig / z.gesamt * 100 : 0, z.gesamt ? `${z.fertig}/${z.gesamt}` : '–', `${z.fertig} Issues erledigt`, z.gesamt ? [`${z.dran} in Arbeit · ${z.offen} offen`] : ['noch nichts gemeldet'], ''),
       kpi(az.gesamt ? az.fertig / az.gesamt * 100 : 0, az.gesamt ? `${az.fertig}/${az.gesamt}` : '–', `${az.fertig} Aufgaben erledigt`, az.gesamt ? [`${az.dran} dran · ${az.offen} offen`, `in ${az.mit} laufenden Threads`] : ['noch keine Aufgabenliste'], ''),
       limitKachel(fr.limit5, '5-Stunden-Limit', fr.limit5Ende, 'l5', false),
