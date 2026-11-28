@@ -124,15 +124,26 @@ async function hearthbot($: E$, tool: string, args: Record<string, unknown>): Pr
   }
 }
 
+type ProjektThread = { id: string; titel: string; zustand: string }
+
+/** Threads des Projekts aus der Projects-Übersicht: Kennung, Titel, Zustand. */
+async function projektThreads($: E$): Promise<ProjektThread[]> {
+  const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
+  const zeilen = (liste?.sessions ?? liste?.threads ?? []) as {
+    thread_id?: string; id?: string; title?: string; state?: string
+  }[]
+  return zeilen
+    .map(x => ({ id: x.thread_id ?? x.id ?? '', titel: x.title ?? '', zustand: x.state ?? '' }))
+    .filter(x => x.id !== '')
+}
+
 async function threadErmitteln($: E$): Promise<string | undefined> {
   if (threadId !== undefined) return threadId
   const r = relayJson(await hearthbot($, 'read_thread', { limit: 1 }))
   const id = typeof r?.thread_id === 'string' ? r.thread_id : undefined
   if (id === undefined) return undefined
   threadId = id
-  const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
-  const threads = (liste?.threads ?? []) as { id?: string; thread_id?: string; title?: string }[]
-  threadTitel = threads.find(t => (t.id ?? t.thread_id) === id)?.title
+  threadTitel = (await projektThreads($)).find(t => t.id === id)?.titel
   return threadId
 }
 
@@ -279,6 +290,8 @@ async function cockpitWuenscheAnwenden($: E$): Promise<void> {
 /** Schreibt die Zeile dieses Threads und den Projektstand ins Cockpit und als Datei. */
 async function berichten($: E$): Promise<void> {
   const id = (await threadErmitteln($)) ?? 'sitzung'
+  const threads = await projektThreads($)
+  threadTitel = threads.find(t => t.id === id)?.titel || threadTitel
   const l = await lage($)
   const a = await read($, arbeitAtom)
   const t = await read($, threadAtom)
@@ -308,9 +321,6 @@ async function berichten($: E$): Promise<void> {
   await dbSetzen($, 'threads', id, zeile)
 
   // Projektstand: Threads, die auf dich warten, offene PRs, Limits.
-  const liste = relayJson(await hearthbot($, 'list_threads', { limit: 100 }))
-  const threads = ((liste?.threads ?? []) as { id?: string; thread_id?: string; title?: string; state?: string }[])
-    .map(x => ({ id: x.id ?? x.thread_id ?? '', titel: x.title ?? '', zustand: x.state ?? '' }))
   const prs = ((relayJson(await hearthbot($, 'list_prs', {}))?.pull_requests ?? []) as {
     repo?: string; number?: number; title?: string; state?: string; url?: string; session_id?: string
   }[]).map(p => ({ repo: p.repo, nummer: p.number, titel: p.title, zustand: p.state, url: p.url }))
