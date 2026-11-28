@@ -114,6 +114,16 @@ export function istEffort(e: unknown): e is Effort {
   return typeof e === 'string' && (EFFORTS as readonly string[]).includes(e)
 }
 
+/**
+ * Die Art, nach der empfohlen wird: Hat ein Thread Issues „dran“, gilt eine
+ * Melde- oder Pausenrunde (ci, sonstiges) nicht, dann zählt die Umsetzung.
+ */
+export function wirksameArt(art: Aufgabenart | undefined, issues: readonly Issue[]): Aufgabenart | undefined {
+  const hatArbeit = issues.some(i => i.stand === 'dran')
+  if (hatArbeit && (art === 'ci' || art === 'sonstiges' || art === undefined)) return 'umsetzung'
+  return art
+}
+
 /** Empfehlung für eine Aufgabenart, gedeckelt und bei hoher Limit-Auslastung sparsamer. */
 export function empfehlen(
   art: Aufgabenart | undefined,

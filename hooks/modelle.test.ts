@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { STANDARD, empfehlen, standardEffort, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
+import { STANDARD, empfehlen, standardEffort, wirksameArt, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
 
 test('Umsetzung empfiehlt Sonnet mittel, Recherche Opus hoch', () => {
   expect(empfehlen('umsetzung', STANDARD, undefined)?.familie).toBe('sonnet')
@@ -54,4 +54,11 @@ test('Standard-Effort je Familie und großer Umbau bleibt bei Opus mittel', () =
   expect(standardEffort('claude-opus-5-5')).toBe('medium')
   expect(standardEffort('claude-sonnet-5-5')).toBe('high')
   expect(empfehlen('umbau', STANDARD, undefined)).toMatchObject({ familie: 'opus', effort: 'medium' })
+})
+
+test('Melderunde „ci“ zählt nicht, solange Issues dran sind', () => {
+  const dran = [{ nummer: 934, stand: 'dran' as const }]
+  expect(wirksameArt('ci', dran)).toBe('umsetzung')
+  expect(wirksameArt('ci', [])).toBe('ci')
+  expect(wirksameArt('recherche', dran)).toBe('recherche')
 })
