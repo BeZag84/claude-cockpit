@@ -373,7 +373,7 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   const l = await lage($)
   const a = await read($, arbeitAtom)
   const t = await read($, threadAtom)
-  const repo = a.repo ?? a.issues.find(i => i.repo)?.repo ?? cfg.repo
+  const repo = a.repo ?? a.issues.find(i => i.repo)?.repo ?? cfg.repo ?? (await eigenesRepo($))
   const projekt = projektName(repo, cfg)
   const zeile = {
     id,
@@ -423,6 +423,20 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
   })
   await verlaufErgaenzen($, jetzt)
   await fremdeAufgabenAbgleichen($, threads.filter(x => x.id !== id)).catch(() => undefined)
+}
+
+/** Repository, an dem diese Sitzung hängt (erstes Quell-Repo), damit auch Threads ohne `melden` ein Projekt haben. */
+let eigenesRepoMerker: string | null | undefined
+async function eigenesRepo($: E$): Promise<string | undefined> {
+  if (eigenesRepoMerker !== undefined) return eigenesRepoMerker ?? undefined
+  try {
+    const r = await $.mcp.call('claude-code-remote', 'get_session', {})
+    const m = /"git_repository":\{"url":"https:\/\/github\.com\/([^/"]+\/[^/".]+)/.exec(mcpText(r))
+    eigenesRepoMerker = m?.[1] ?? null
+  } catch {
+    eigenesRepoMerker = null
+  }
+  return eigenesRepoMerker ?? undefined
 }
 
 // ---------------------------------------------------------------- Pull Requests und CI

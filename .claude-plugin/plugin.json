@@ -1,6 +1,6 @@
 {
   "name": "thread-cockpit",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Thread-Cockpit: zeigt je Thread Meilenstein, Issues, Modell, Effort, Kontext und eine Modell-Empfehlung mit Übernehmen und Automatik",
   "author": { "name": "BeZag84" },
   "license": "MIT",
