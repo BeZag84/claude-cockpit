@@ -169,7 +169,7 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
 
     const kpis = $('kpis'); kpis.replaceChildren()
     const kpi = (v, l) => kpis.append(el('div', { class: 'kpi' }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l })))
-    kpi(`${aktiv} aktiv`, 'Threads')
+    kpi(`${aktiv} aktiv`, `von ${(stand?.threads ?? []).length || threads.length} Threads im Projekt`)
     kpi(issues.length ? `${fertig} / ${issues.length}` : '–', 'Issues erledigt (gemeldet)')
     kpi(stand?.limit5 != null ? `${stand.limit5} %` : '–', stand?.limit5Ende ? `5-Stunden-Limit, frei ab ${zeit(stand.limit5Ende)}` : '5-Stunden-Limit')
     kpi(`${wartend.length} warten`, 'auf deine Antwort')
@@ -180,7 +180,18 @@ code{font:400 .85em var(--f-mono);background:var(--chip);padding:1px 5px;border-
     $('auto-projekt').checked = autoProjekt
 
     const tb = $('zeilen'); tb.replaceChildren()
-    if (threads.length === 0) tb.append(el('tr', {}, el('td', { colspan: '6', class: 'empty', text: 'Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.' })))
+    if (threads.length === 0 && !(stand?.threads ?? []).length) tb.append(el('tr', {}, el('td', { colspan: '6', class: 'empty', text: 'Noch kein Thread hat sich gemeldet. Sobald ein Thread mit installierter Mod eine Runde beendet, erscheint er hier.' })))
+    // Threads des Projekts, die sich (noch) nicht gemeldet haben, als graue Zeilen mit ihrem Zustand.
+    const gemeldet = new Set(threads.map(t => t.id))
+    const ungemeldet = (stand?.threads ?? []).filter(t => t.id && !gemeldet.has(t.id) && t.zustand !== 'done')
+    for (const t of ungemeldet) {
+      const z = ZUSTAND[t.zustand] ?? [t.zustand || 'unbekannt', 'p-ok']
+      tb.append(el('tr', { class: 'stale' },
+        el('td', { text: t.titel }),
+        el('td', { class: 'muted', text: 'noch nicht gemeldet (Mod fehlt in diesem Thread)' }),
+        el('td', { text: '–' }), el('td', { text: '–' }), el('td', { text: '–' }),
+        el('td', {}, el('span', { class: 'pill ' + z[1], text: z[0] }))))
+    }
     for (const t of [...threads].sort((a, b) => String(a.titel).localeCompare(String(b.titel), 'de'))) {
       const alt = jetzt - Date.parse(t.aktualisiert ?? 0) > 2 * 3600 * 1000
       const link = sicherUrl(t.link)
