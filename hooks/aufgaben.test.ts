@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
+import { eigenerZustandNachRunde, cockpitAusListe, threadLinkFuer, ausVerlauf, checklisteLesen, ereignisseLesen, sitzungsId, taskAendern, taskAnlegen, taskIdAusErgebnis, taskPunkte, todosLesen, zaehlen, LEERE_TASKS } from './lib/aufgaben'
 
 test('Projects-Checkliste: Kopf und Schritte mit ✓ ✱ ○', () => {
   const c = checklisteLesen('Thread-Cockpit: To-do-Listen\n\n✓ Code ansehen\n✱ Integration bauen\n○ PR öffnen')
@@ -86,4 +86,11 @@ test('Cockpit-Seite in der Artifact-Liste finden, angeheftete zuerst', () => {
   expect(cockpitAusListe(liste)).toBe('https://claude.ai/artifact/CCC')
   expect(cockpitAusListe(liste.split('\n').slice(0, 2).join('\n'))).toBe('https://claude.ai/artifact/BBB')
   expect(cockpitAusListe('nichts')).toBeUndefined()
+})
+
+test('Zustand am Rundenende', () => {
+  expect(eigenerZustandNachRunde('done')).toBe('done')
+  expect(eigenerZustandNachRunde('blocked')).toBe('blocked')
+  expect(eigenerZustandNachRunde('working')).toBe('review_ready')
+  expect(eigenerZustandNachRunde(undefined)).toBe('review_ready')
 })

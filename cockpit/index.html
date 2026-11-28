@@ -428,7 +428,8 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   function render() {
     const jetzt = Date.now()
     const sThreads = standThreads()
-    const zustandVon = id => sThreads.find(t => t.id === id)?.zustand
+    // Zustand aus dem Projektstand; fehlt der Thread dort, zählt, was er am Ende seiner letzten Runde selbst gemeldet hat.
+    const zustandVon = id => sThreads.find(t => t.id === id)?.zustand ?? threads.find(t => t.id === id)?.zustand ?? undefined
     const abw = threads.filter(t => t.weichtAb && !anfragen.has(t.id))
     const wartend = sThreads.filter(t => t.zustand === 'blocked')
     const gesamtThreads = sThreads.length || threads.length
