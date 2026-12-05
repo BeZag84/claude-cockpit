@@ -12,6 +12,10 @@ Eine Mod für Claude (Claude Code und Claude Projects), die den Überblick über
 - **Aufgabenliste je Thread**: Die Cockpit-Seite zeigt für jeden Thread seine interne Aufgabenliste mit Fortschritt (fertig ✓, dran ✱, offen ○), den Schritt, an dem er gerade ist, und aufgeklappt alle Punkte. Quellen: die Fortschritts-Checkliste in Projects-Threads, `TodoWrite` und `TaskCreate`/`TaskUpdate` in Claude Code. Die Mod schreibt die Liste bei jedem Aufruf mit; für Threads ohne (neue) Mod liest sie die Liste alle zehn Minuten aus deren Sitzungsverlauf (`claude-code-remote` `list_events`, höchstens vier Threads je Durchgang, nur nach neuer Aktivität). Solche Listen sind auf der Seite mit „aus dem Verlauf gelesen“ markiert.
 - **Wächter**: Kontext-Übergabe ab 85 %, Limit-Warnung ab 80 %, kein Push direkt auf main/master, keine Modellwahl über der Obergrenze.
 
+## Aktualität (ab 0.5.0)
+
+Die Seite bekommt ihre Daten nur, wenn ein Thread mit Mod meldet (Rundenbeginn, Rundenende, Werkzeugaufrufe, ab 0.5.0 zusätzlich alle fünf Minuten solange eine Sitzung lebt). Damit nichts Veraltetes wie aktuell wirkt: Limits tragen ihre Messzeit, ein abgelaufenes Fenster zeigt „zurückgesetzt“ statt des alten Prozentwerts, ein Banner nennt das Alter der letzten Meldung, „arbeitet“ mit altem Stand wird zu „arbeitet? Stand vor …“, und die Seite rechnet alle 30 Sekunden Alter und Fristen neu. Selbstmeldungen, die alt und von der Projektliste widerlegt sind, werden aktiv abgefragt.
+
 ## Was nicht geht
 
 Die Projects-Oberfläche zeichnet keine Mod-Panels. Dort erscheinen die Infos deshalb in den Antworten und auf der Cockpit-Seite. Das volle Panel gibt es nur in Claude Code Desktop und im Terminal.

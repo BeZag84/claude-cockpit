@@ -160,6 +160,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 <div class="wrap" style="gap:28px">
   <header style="display:flex;flex-direction:column;gap:6px">
     <span class="eyebrow" id="aktualisiert">Cockpit · lädt …</span>
+    <div id="veraltet" class="box" style="display:none;border-color:var(--warn,#c80);padding:8px 12px"></div>
     <h1>Thread-Cockpit</h1>
     <p class="lead">Woran jeder Thread arbeitet, mit welchem Modell, wie voll sein Kontext ist und was er stattdessen nehmen sollte und wie weit seine eigene Aufgabenliste ist. Jeder Thread trägt sich nach jeder Runde selbst ein.</p>
   <div class="themes" id="themes" role="group" aria-label="Farbschema"></div>
@@ -218,6 +219,13 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v)
     return n
   }
+  // „vor 12 Min.“ – wird jede halbe Minute neu berechnet, damit Alter und abgelaufene Zeiten nicht einfrieren.
+  const vor = iso => {
+    const m = (Date.now() - Date.parse(iso)) / 60000
+    if (!(m >= 0)) return ''
+    return m < 1 ? 'gerade eben' : m < 90 ? `vor ${Math.round(m)} Min.` : m < 48 * 60 ? `vor ${Math.round(m / 60)} Std.` : `vor ${Math.round(m / 1440)} Tagen`
+  }
+  const MIN = 60000
   const sicherUrl = u => typeof u === 'string' && u.startsWith('https://') ? u : null
   const zeit = iso => { try { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
   const tagZeit = iso => { try { return new Date(iso).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
@@ -231,7 +239,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
   const nachAlter = () => [...standDocs].sort((a, b) => String(a.aktualisiert).localeCompare(String(b.aktualisiert)))
   // Mehrere Projektstände können denselben Thread führen; der jüngste Stand gewinnt.
-  const standThreads = () => { const m = new Map(); for (const d of nachAlter()) for (const t of d.threads ?? []) if (t.id) m.set(t.id, t); return [...m.values()] }
+  const standThreads = () => { const m = new Map(); for (const d of nachAlter()) for (const t of d.threads ?? []) if (t.id) m.set(t.id, { ...t, _stand: d.aktualisiert }); return [...m.values()] }
   const standPrs = () => { const m = new Map(); for (const d of nachAlter()) for (const p of d.prs ?? []) m.set(p.url || `${p.repo}#${p.nummer}`, p); for (const p of prExtra) m.set(p.url || `${p.repo}#${p.nummer}`, p); return [...m.values()] }
   // Neuester PR, den ein Thread geöffnet hat (offene vor gemergten).
   const prVonThread = id => { const l = standPrs().filter(p => p.thread === id); return l.find(p => p.zustand === 'open' || p.zustand === 'draft') ?? l.sort((a, b) => (b.nummer ?? 0) - (a.nummer ?? 0))[0] }
@@ -255,7 +263,11 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const nr = url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `PR #${pr.nummer}` }) : el('span', { text: `PR #${pr.nummer}` })
     return el('div', { style: 'margin-top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:3px' }, nr, el('span', { class: 'pill ' + z[1], text: z[0] }), pr.zustand === 'open' || pr.zustand === 'draft' ? ciPill(pr.ci) : null)
   }
-  const frischester = () => [...standDocs].sort((a, b) => String(b.aktualisiert).localeCompare(String(a.aktualisiert)))[0]
+  const messzeit = d => d.limitGemessen ?? d.aktualisiert
+  // Limits gelten für das ganze Konto: die jüngste Messung gewinnt, nicht der zuletzt geschriebene Stand.
+  // Eine Messung ohne Zeitstempel (alte Mod) zählt nur so alt wie ihr Stand.
+  const frischester = () => [...standDocs].filter(d => typeof d.limit5 === 'number' || typeof d.limit7 === 'number').sort((a, b) => String(messzeit(b)).localeCompare(String(messzeit(a))))[0]
+  const juengsterStand = () => [...standDocs, ...threads].map(d => d.aktualisiert).filter(Boolean).sort().pop()
 
   // Link zu jedem Thread: aus seiner Meldung, aus dem Projektstand oder nach dem Muster eines gemeldeten Threads.
   function threadLinkVon(id) {
@@ -348,14 +360,18 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     const reset = ende ? Date.parse(ende) : null
     return { voll, vorReset: reset === null || voll < reset }
   }
-  function limitKachel(p, titel, ende, feld, lang) {
+  function limitKachel(p, titel, ende, feld, lang, gemessen) {
     if (typeof p !== 'number') return kpi(0, '–', titel, 'noch keine Messung')
+    const alter = gemessen ? Date.now() - Date.parse(gemessen) : 0
+    const abgelaufen = ende && Date.parse(ende) <= Date.now()
+    // Das Fenster ist vorbei: der alte Prozentwert gilt nicht mehr. Nichts Falsches anzeigen.
+    if (abgelaufen) return kpi(0, '–', titel, [`Fenster seit ${lang ? tagZeit(ende) : zeit(ende)} zurückgesetzt`, `letzte Messung ${Math.round(p)} % ${gemessen ? vor(gemessen) : ''}`.trim(), 'neue Messung folgt mit der nächsten Runde'])
     const pr = prognose(feld, ende)
     const zeilen = [ende ? `frei ab ${lang ? tagZeit(ende) : zeit(ende)}` : null]
-    if (pr) zeilen.push(pr.vorReset ? `Tempo reicht nur bis ${lang ? tagZeit(pr.voll) : zeit(pr.voll)}` : 'reicht bis zur Rücksetzung')
+    if (alter > 15 * MIN) zeilen.push(`gemessen ${vor(gemessen)} – evtl. überholt`)
+    else if (pr) zeilen.push(pr.vorReset ? `Tempo reicht nur bis ${lang ? tagZeit(pr.voll) : zeit(pr.voll)}` : 'reicht bis zur Rücksetzung')
     return kpi(p, `${Math.round(p)} %`, titel, zeilen)
   }
-
   async function anfragen_senden(ids) {
     if (!db) return
     for (const id of ids) {
@@ -397,7 +413,9 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     else if (anfragen.has(t.id)) emp.append(el('span', { text: t.empfehlung.name }), el('span', { class: 'pill p-warn', text: 'wird umgestellt' }))
     else emp.append(el('span', { text: t.empfehlung.name }), el('button', { class: 'btn sm', type: 'button', text: 'Übernehmen', onclick: () => anfragen_senden([t.id]) }))
     if (t.kontext != null && t.kontext >= 85) emp.append(el('span', { class: 'pill p-bad', text: 'Übergabe schreiben' }))
-    const z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
+    let z = ZUSTAND[zustandVon(t.id)] ?? ['gemeldet ' + zeit(t.aktualisiert), 'p-ok']
+    const st = standThreads().find(x => x.id === t.id)?._stand
+    if (zustandVon(t.id) === 'working' && st && Date.now() - Date.parse(st) > 20 * MIN) z = [`arbeitet? Stand ${vor(st)}`, 'p-warn']
     return el('tr', { class: alt ? 'stale' : '' },
       el('td', {}, name, t.automatik ? el('div', { class: 'muted', text: 'Automatik an' }) : null,
         el('div', { class: 'muted', style: 'font-size:.72rem', title: t.herkunft === 'abgefragt' ? 'Dieser Thread meldet sich nicht selbst. Die Daten holt ein anderer Thread aus seiner Sitzung ab.' : '', text: t.herkunft === 'abgefragt' ? 'abgefragt (ohne Mod)' : t.modVersion ? `Mod ${t.modVersion}` : 'Mod älter als 0.4.1' })),
@@ -493,8 +511,8 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
       kpi(gesamtThreads ? aktiv / gesamtThreads * 100 : 0, `${aktiv}`, `${aktiv} von ${gesamtThreads} offenen arbeiten`, [`${wartend.length} warten auf dich · ${bereit} zur Prüfung`, `${erledigteThreads} erledigte nicht mitgezählt`], ''),
       kpi(z.gesamt ? z.fertig / z.gesamt * 100 : 0, z.gesamt ? `${z.fertig}/${z.gesamt}` : '–', `${z.fertig} Issues erledigt`, z.gesamt ? [`${z.dran} in Arbeit · ${z.offen} offen`] : ['noch nichts gemeldet'], ''),
       kpi(az.gesamt ? az.fertig / az.gesamt * 100 : 0, az.gesamt ? `${az.fertig}/${az.gesamt}` : '–', `${az.fertig} Aufgaben erledigt`, az.gesamt ? [`${az.dran} dran · ${az.offen} offen`, `in ${az.mit} laufenden Threads`] : ['noch keine Aufgabenliste'], ''),
-      limitKachel(fr.limit5, '5-Stunden-Limit', fr.limit5Ende, 'l5', false),
-      limitKachel(fr.limit7, 'Wochenlimit', fr.limit7Ende, 'l7', true))
+      limitKachel(fr.limit5, '5-Stunden-Limit', fr.limit5Ende, 'l5', false, messzeit(fr)),
+      limitKachel(fr.limit7, 'Wochenlimit', fr.limit7Ende, 'l7', true, messzeit(fr)))
 
     $('abweichung').hidden = abw.length === 0 && !autoProjekt
     $('abweichung-text').replaceChildren(el('b', { text: abw.length === 1 ? '1 Thread' : `${abw.length} Threads` }), (abw.length === 1 ? ' arbeitet' : ' arbeiten') + ' mit einem anderen Modell oder Effort als empfohlen.')
@@ -590,8 +608,15 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
     balken(summiere(t => t.modellName ?? 'unbekannt'), $('kosten-modell'))
 
     verlaufZeichnen()
-    const zuletzt = [...standDocs.map(d => d.aktualisiert), ...threads.map(t => t.aktualisiert)].filter(Boolean).sort().pop()
-    $('aktualisiert').textContent = zuletzt ? `Cockpit · aktualisiert ${zeit(zuletzt)}` : 'Cockpit · noch keine Meldung'
+    const zuletzt = juengsterStand()
+    $('aktualisiert').textContent = zuletzt ? `Cockpit · aktualisiert ${zeit(zuletzt)} (${vor(zuletzt)})` : 'Cockpit · noch keine Meldung'
+    // Das Cockpit lebt davon, dass Threads sich melden. Schweigt jeder, ist alles hier ein Standbild: das offen sagen.
+    const bn = $('veraltet'), alt = zuletzt ? Date.now() - Date.parse(zuletzt) : 0
+    const laufen = sThreads.some(t => t.zustand === 'working')
+    if (zuletzt && alt > 10 * MIN) {
+      bn.style.display = ''
+      bn.textContent = `Letzte Meldung ${vor(zuletzt)} – Zustände, Limits und neue oder erledigte Threads werden erst aktualisiert, wenn wieder ein Thread mit Mod arbeitet.` + (laufen ? ' Als „arbeitet“ markierte Threads sind deshalb womöglich schon fertig.' : '')
+    } else bn.style.display = 'none'
   }
 
   $('alle').addEventListener('click', () => anfragen_senden(threads.filter(t => t.weichtAb && !anfragen.has(t.id)).map(t => t.id)))
@@ -606,6 +631,7 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
   })
 
   render()
+  setInterval(render, 30000) // Alter und abgelaufene Rücksetzzeiten nachführen, auch wenn keine Daten kommen
   const start = async () => {
     db = await window.claude?.use?.('db')
     if (!db) { $('aktualisiert').textContent = 'Cockpit · Datenbank nicht erreichbar'; return }
