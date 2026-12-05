@@ -84,7 +84,7 @@ let threadTitel: string | undefined
 let hatHearthbot: boolean | undefined
 let letzterNutzerText = ''
 let kontextWarnungGezeigt = false
-let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; limit7Ende?: string; kosten?: number } = {}
+let nutzung: { kontext?: number; limit5?: number; limit5Ende?: string; limit7?: number; limit7Ende?: string; kosten?: number; gemessen?: string } = {}
 const titelCache = new Map<string, string>()
 let letzterAbgleich = 0
 let cockpitGesucht = false
@@ -243,6 +243,29 @@ async function issueTitel($: E$, repo: string, nummer: number): Promise<string |
   }
 }
 
+/**
+ * Herzschlag: solange die Sitzung lebt, meldet sie alle fünf Minuten, auch wenn gerade keine Runde läuft.
+ * Sonst bliebe das Cockpit stehen, sobald alle Threads schweigen: neue und erledigte Threads, Limits und
+ * Zustände kämen erst bei der nächsten Runde an. Ohne Zeitgeber in der Laufzeit passiert nichts Schlimmeres als zuvor.
+ */
+let herz: ReturnType<typeof setInterval> | undefined
+function herzschlag($: E$): void {
+  if (herz !== undefined) return
+  try {
+    herz = setInterval(() => {
+      if (cfg.cockpitUrl) void meldenGedrosselt($, 240).catch(() => undefined)
+    }, 5 * 60 * 1000)
+    ;(herz as unknown as { unref?: () => void }).unref?.()
+  } catch {
+    herz = undefined
+  }
+}
+
+/** Ein Limit zählt nur, solange sein Fenster nicht abgelaufen ist (fehlt die Zeit, gilt der Wert). */
+function limitGilt(ende?: string): boolean {
+  return !ende || Date.parse(ende) > Date.now()
+}
+
 async function nutzungLesen($: E$): Promise<void> {
   try {
     const u = await $.session.usage()
@@ -255,6 +278,7 @@ async function nutzungLesen($: E$): Promise<void> {
       limit7: sieben?.percentUsed,
       limit7Ende: sieben?.resetsAt,
       kosten: u.cost?.usd,
+      gemessen: new Date().toISOString(),
     }
   } catch {
     // Ohne Nutzungsdaten fehlen nur Kontext und Limits in der Anzeige.
@@ -372,6 +396,9 @@ async function cockpitWuenscheAnwenden($: E$): Promise<void> {
 /** Schreibt die Zeile dieses Threads und den Projektstand ins Cockpit und als Datei. */
 async function berichten($: E$, rundeVorbei = false): Promise<void> {
   const id = (await threadErmitteln($)) ?? 'sitzung'
+  // Limits immer frisch messen: `nutzung` kann aus einer Runde vor Stunden stammen, der Stand bekäme sonst
+  // einen neuen Zeitstempel für alte Werte.
+  await nutzungLesen($)
   // list_threads sieht diesen Thread noch „working“, solange seine Runde läuft. Am Rundenende
   // trägt er selbst ein, wie es weitergeht; sonst bliebe „arbeitet“ stehen, bis ein anderer Thread meldet.
   const eigenerZustand = rundeVorbei ? eigenerZustandNachRunde(rundenEnde) : runde ? ('working' as const) : undefined
@@ -422,10 +449,13 @@ async function berichten($: E$, rundeVorbei = false): Promise<void> {
     // Jeder Thread mit Link, auch wenn er die Mod (noch) nicht hat.
     threads: threads.map(x => ({ ...x, link: threadLinkFuer(x.id, cfg.threadLink) })),
     prs,
-    limit5: nutzung.limit5 ?? null,
+    // Abgelaufene Fenster nicht als Messung ausgeben; Messzeit getrennt vom Zeitstempel des Standes.
+    limit5: limitGilt(nutzung.limit5Ende) ? nutzung.limit5 ?? null : null,
     limit5Ende: nutzung.limit5Ende ?? null,
-    limit7: nutzung.limit7 ?? null,
+    limit7: limitGilt(nutzung.limit7Ende) ? nutzung.limit7 ?? null : null,
     limit7Ende: nutzung.limit7Ende ?? null,
+    limitGemessen: nutzung.gemessen ?? null,
+    gemeldetVon: id,
     aktualisiert: jetzt,
   })
   await verlaufErgaenzen($, jetzt)
@@ -618,7 +648,13 @@ async function sitzungenAbfragen($: E$, threads: ProjektThread[], eigeneId: stri
   for (const t of kandidaten) {
     if (abgefragt >= 5) break
     const alt = (await dbHolen($, 'threads', t.id)).data
-    if (alt && alt.herkunft !== 'abgefragt') continue // meldet selbst
+    // Wer selbst meldet und frisch ist, bleibt unberührt. Ist die Selbstmeldung alt und der Thread danach aktiv
+    // gewesen (oder der Zustand weicht ab), gilt sie als stumm: dann wird abgefragt.
+    if (alt && alt.herkunft !== 'abgefragt') {
+      const meldung = Date.parse(String(alt.aktualisiert ?? 0))
+      const stumm = Date.now() - meldung > 20 * 60 * 1000 && (Date.parse(t.aktivitaet ?? '') > meldung + 60 * 1000 || alt.zustand !== t.zustand)
+      if (!stumm) continue
+    }
     if (alt?.abgefragtUm && Date.now() - Date.parse(String(alt.abgefragtUm)) < 3 * 60 * 1000) continue
     abgefragt++
     let text = ''
@@ -818,6 +854,7 @@ export const register: Register = on => {
       await eigeneAufgabenNachladen($).catch(() => undefined)
       rundenEnde = undefined
       runde = true
+      herzschlag($)
       // Gleich beim Start melden: arbeitet, Modell, Effort, Kontext.
       void meldenGedrosselt($, 0).catch(() => undefined)
     }
