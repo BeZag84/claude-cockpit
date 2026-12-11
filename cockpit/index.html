@@ -490,7 +490,10 @@ details > summary{cursor:pointer;font:600 .85rem var(--f-body);color:var(--muted
 
   function render() {
     const jetzt = Date.now()
-    const sThreads = standThreads()
+    // Der Projektstand führt gelöste Threads als „fertig“, auch wenn sie danach weiterlaufen. Meldet ein Thread sich selbst
+    // frisch (unter 3 Stunden) mit einem anderen Zustand, gilt seine eigene Meldung.
+    const wirksam = (id, z) => { const r = threads.find(x => x.id === id); return z === 'done' && r && r.zustand && r.zustand !== 'done' && jetzt - Date.parse(r.aktualisiert ?? 0) < 3 * STUNDE ? r.zustand : z }
+    const sThreads = standThreads().map(t => ({ ...t, zustand: wirksam(t.id, t.zustand) }))
     // Zustand aus dem Projektstand; fehlt der Thread dort, zählt, was er am Ende seiner letzten Runde selbst gemeldet hat.
     const zustandVon = id => sThreads.find(t => t.id === id)?.zustand ?? threads.find(t => t.id === id)?.zustand ?? undefined
     const abw = threads.filter(t => t.weichtAb && !anfragen.has(t.id))
