@@ -109,14 +109,14 @@ test('CI-Stand aus Workflow-Läufen: Runde je Commit, Versuch, läuft/grün/rot'
 test('get_session einer fremden Sitzung liefert Zustand, Kontext, Modell, Kosten, Repo und Checkliste', () => {
   const ccr = {
     title: 'Deploy prüfen', status_bucket: 'SESSION_STATUS_BUCKET_REVIEW_READY', updated_at: '2026-11-28T21:00:00Z',
-    session_context: { model: 'claude-sonnet-5-5[1m]', sources: [{ git_repository: { url: 'https://github.com/BeZag84/fuerth_app' } }] },
+    session_context: { model: 'claude-sonnet-5-6[1m]', sources: [{ git_repository: { url: 'https://github.com/BeZag84/fuerth_app' } }] },
     external_metadata: {
-      context_usage: { used_tokens: 125000, max_tokens: 500000 }, effort_level: 'medium', last_served_model: 'claude-sonnet-5-5',
+      context_usage: { used_tokens: 125000, max_tokens: 500000 }, effort_level: 'medium', last_served_model: 'claude-sonnet-5-6',
       usage: { cost_usd: 12.5 }, status: { text: 'Deploy\n\n✓ Build\n✱ Prüfen\n○ Melden' },
     },
   }
   const d = sitzungLesen(`<other-session nonce="x">\nKopf\n    ${JSON.stringify({ ccr })}\n</other-session nonce="x">`)
-  expect(d).toMatchObject({ titel: 'Deploy prüfen', zustand: 'review_ready', kontext: 25, modell: 'claude-sonnet-5-5', effort: 'medium', kosten: 12.5, repo: 'BeZag84/fuerth_app' })
+  expect(d).toMatchObject({ titel: 'Deploy prüfen', zustand: 'review_ready', kontext: 25, modell: 'claude-sonnet-5-6', effort: 'medium', kosten: 12.5, repo: 'BeZag84/fuerth_app' })
   expect(checklisteLesen(d?.checkliste ?? '').punkte.map(p => p.stand)).toEqual(['fertig', 'dran', 'offen'])
   expect(sitzungLesen('kaputt')).toBeUndefined()
 })
