@@ -74,8 +74,8 @@ const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 /** Neueste Modell-Kennung je Familie (Stand Engine-Build), änderbar über die Einstellungen. */
 export const MODELL_ID: Record<Familie, string> = {
   haiku: 'claude-haiku-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
+  sonnet: 'claude-sonnet-5-6',
+  opus: 'claude-opus-5-6',
   fable: 'claude-fable-5-2',
 }
 

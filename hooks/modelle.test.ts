@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { STANDARD, empfehlen, limitPrognose, projektName, standardEffort, wirksameArt, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
+import { MODELL_ID, STANDARD, empfehlen, limitPrognose, projektName, standardEffort, wirksameArt, issueLink, statuszeile, ueberGrenze, weichtAb } from './lib/modelle'
 
 test('Umsetzung empfiehlt Sonnet mittel, Recherche Opus hoch', () => {
   expect(empfehlen('umsetzung', STANDARD, undefined)?.familie).toBe('sonnet')
@@ -22,10 +22,10 @@ test('Hohes 5-Stunden-Limit ändert die Wahl nicht, es warnt nur', () => {
 
 test('Abweichung und Obergrenze', () => {
   const v = empfehlen('umsetzung', STANDARD, undefined)
-  expect(weichtAb(v, 'claude-opus-5-5', 'medium')).toBe(true)
-  expect(weichtAb(v, 'claude-sonnet-5-5', 'medium')).toBe(false)
+  expect(weichtAb(v, 'claude-opus-5-6', 'medium')).toBe(true)
+  expect(weichtAb(v, 'claude-sonnet-5-6', 'medium')).toBe(false)
   expect(ueberGrenze('claude-fable-5-2', 'opus')).toBe(true)
-  expect(ueberGrenze('claude-opus-5-5', 'opus')).toBe(false)
+  expect(ueberGrenze('claude-opus-5-6', 'opus')).toBe(false)
 })
 
 test('Issue als Markdown-Link mit Nummer und Titel', () => {
@@ -38,7 +38,7 @@ test('Statuszeile enthält Meilenstein, Issues, Modell und Kontext', () => {
     {
       meilenstein: 'Sprint 28.11.',
       issues: [{ nummer: 903, stand: 'fertig', repo: 'a/b', titel: 'X' }],
-      modell: 'claude-opus-5-5',
+      modell: 'claude-opus-5-6',
       effort: 'high',
       kontextProzent: 88,
       automatik: false,
@@ -47,13 +47,13 @@ test('Statuszeile enthält Meilenstein, Issues, Modell und Kontext', () => {
   )
   expect(z).toContain('Sprint 28.11.')
   expect(z).toContain('Fertig [#903 X]')
-  expect(z).toContain('Opus 5.5 · hoch')
+  expect(z).toContain('Opus 5.6 · hoch')
   expect(z).toContain('Übergabe schreiben')
 })
 
 test('Standard-Effort je Familie und großer Umbau bleibt bei Opus mittel', () => {
-  expect(standardEffort('claude-opus-5-5')).toBe('medium')
-  expect(standardEffort('claude-sonnet-5-5')).toBe('high')
+  expect(standardEffort('claude-opus-5-6')).toBe('medium')
+  expect(standardEffort('claude-sonnet-5-6')).toBe('high')
   expect(empfehlen('umbau', STANDARD, undefined)).toMatchObject({ familie: 'opus', effort: 'medium' })
 })
 
@@ -87,4 +87,9 @@ test('Bei vollem Kontext bleibt ein größeres Modell, ein Aufstieg bleibt erlau
   expect(empfehlen('umsetzung', STANDARD, undefined, { kontext: 70, aktuell: 'opus' })?.familie).toBe('opus')
   expect(empfehlen('umsetzung', STANDARD, undefined, { kontext: 30, aktuell: 'opus' })?.familie).toBe('sonnet')
   expect(empfehlen('recherche', STANDARD, undefined, { kontext: 90, aktuell: 'sonnet' })?.familie).toBe('opus')
+})
+
+test('Standard-Kennungen zeigen auf die aktuellen Modelle', () => {
+  expect(MODELL_ID.opus).toBe('claude-opus-5-6')
+  expect(MODELL_ID.sonnet).toBe('claude-sonnet-5-6')
 })

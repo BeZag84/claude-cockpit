@@ -64,7 +64,7 @@ Entwurf und Begründung: https://claude.ai/artifact/8L9b2CnpXGUoyZmBoGyqSp
 
 Quellen: [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Modellwahl](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [Kosten in Claude Code](https://code.claude.com/docs/en/costs), [Advisor](https://code.claude.com/docs/en/advisor).
 
-- Umsetzung: Sonnet · mittel (Doku: „start at medium for well-specified tasks“). Recherche, Konzept, Issues, Fehlersuche: Opus · hoch. Umbau: Opus · mittel (Opus 5.5 Standard).
+- Umsetzung: Sonnet · mittel (Doku: „start at medium for well-specified tasks“). Recherche, Konzept, Issues, Fehlersuche: Opus · hoch. Umbau: Opus · mittel (Opus 5.6 Standard).
 - Nie Haiku als Standard: bei „low“ überspringt Haiku Suchen und Prüfschritte. CI/Nachsehen läuft auf Sonnet · niedrig.
 - Nie xhigh/max von selbst: laut Doku nur, wenn ein Qualitätsgewinn gemessen wurde.
 - Das 5-Stunden-Limit ändert die Wahl nicht (gleichbleibende Qualität, Entscheidung Benny 28.11.), es warnt nur ab 80 %.
